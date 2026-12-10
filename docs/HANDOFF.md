@@ -25,7 +25,9 @@
 - 커버: 400px 미만이면 iTunes Search API(US 스토어)에서 1000px로 교체. 대기열 커버는 Google CDN 크기를 544px로 바꿔 받는다.
 
 ## 알려진 한계·미검증
-- 실제 YouTube Music 페이지에서 확인 안 된 셀렉터: 광고 감지(`#movie_player.ad-showing`), 가사 탭(`tp-yt-paper-tab` 순서), 더블클릭 재생 버튼. 대기열·시간·가사 탭은 사용자가 12/10 실제 재생으로 동작 확인.
+- 12/11 실페이지 대조(Aside, 재생·소리 없이, 앱의 JS 문자열 그대로 실행): 제목·아티스트·커버(mediaSession), 재생바 `.time-info`·`.title`·`.byline a`, `#movie_player`의 getCurrentTime/getDuration/seekTo, 가사 탭 열기→읽기(3143자)→원래 탭 복귀, 대기열 `selected`·`play-button-state`, 재생 버튼 `ytmusic-play-button-renderer`(존재만) 확인. 탭 순서는 Up next/Lyrics/**Comments**/Related.
+- 그때 고친 것: 대기열 항목마다 다른 버전(뮤직비디오↔곡)이 숨은 `#counterpart-renderer`로 붙어 있어 중복·영상판이 섞였음 → 제외. 화면 밖 항목의 img는 1px 자리표시라 커버가 1/49만 나왔음 → 항목 `data.thumbnail`에서 가져와 49/49.
+- 여전히 미확인: 광고 클래스(`ad-showing`, 재생해야 보임), 재생 버튼 클릭 결과(누르면 재생됨), 브라우저 AppleScript의 `execute javascript`에서도 항목 `data`가 보이는지(안 보이면 예전처럼 img로 폴백).
 - Spotify: 이 Mac에 설치되어 있지 않아 컴파일 테스트도 건너뜀.
 - Music.app: 1.0.0부터 스크립트가 컴파일되지 않아 동작하지 않았음(`st` 예약어). nightly에서 고침. 실제 재생으로는 미확인.
 - Cover Flow 기록은 `.../history/history.json`과 커버 JPEG(최근 20곡)로 유지. 앱을 켜면 마지막 곡이 재생 전에도 "Now Playing" 자리에 보인다.

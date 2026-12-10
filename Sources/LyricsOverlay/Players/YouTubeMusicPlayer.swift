@@ -62,17 +62,26 @@ final class YouTubeMusicPlayer: MusicSource {
     currentTime:tm.cur,duration:tm.dur,paused:v.paused});})()
     """
 
+    /// The queue's entries. Each one is wrapped with its other version (the music video of a song, or
+    /// the song of a video) in a hidden `#counterpart-renderer`: those are skipped (live page, 12/11).
+    static let queueItemsJS = """
+    function ytQueue(){return [].slice.call(document.querySelectorAll('ytmusic-player-queue-item'))\
+    .filter(function(e){return !(e.parentElement&&e.parentElement.id==='counterpart-renderer');});}
+    """
+
     /// The queue entries after the playing one (the queue panel exists even while closed).
+    /// Covers come from the entry's data: its <img> holds a placeholder until scrolled into view.
     /// shortcut: capped at 100 (radio/automix queues grow without end); raise if longer queues matter.
     static let queueJS = """
-    (function(){var q=[].slice.call(document.querySelectorAll('ytmusic-player-queue-item'));\
+    (function(){\(queueItemsJS)var q=ytQueue();\
     var cur=q.findIndex(function(e){var s=e.getAttribute('play-button-state');\
     return e.hasAttribute('selected')||s==='playing'||s==='paused';});\
     if(cur<0)return '[]';\
     return JSON.stringify(q.slice(cur+1,cur+101).map(function(e){\
     function x(s){var n=e.querySelector(s);return n?n.textContent.trim():'';}\
-    var im=e.querySelector('img');\
-    return {title:x('.song-title'),artist:x('.byline'),duration:x('.duration'),art:im?im.src:''};}));})()
+    var im=e.querySelector('img'),th=e.data&&e.data.thumbnail&&e.data.thumbnail.thumbnails;\
+    return {title:x('.song-title'),artist:x('.byline'),duration:x('.duration'),\
+    art:th&&th.length?th[th.length-1].url:(im?im.src:'')};}));})()
     """
 
     private struct QueueItem: Decodable {
@@ -93,7 +102,8 @@ final class YouTubeMusicPlayer: MusicSource {
         }
     }
 
-    // The player page's side panel tabs are Up next, Lyrics, Related; Lyrics is disabled when there are none.
+    // The player page's side panel tabs are Up next, Lyrics, Comments, Related (live page, 12/11);
+    // Lyrics is disabled when there are none.
     /// "none", "open" (already showing), or "opened:<tab that was showing>".
     static let openLyricsJS = """
     (function(){var ts=document.querySelectorAll('ytmusic-player-page tp-yt-paper-tab');var t=ts[1];\
@@ -168,8 +178,7 @@ final class YouTubeMusicPlayer: MusicSource {
 
     static func playJS(title: String, artist: String) -> String {
         """
-        (function(){var want=\(jsLiteral(title)),by=\(jsLiteral(artist));\
-        var q=[].slice.call(document.querySelectorAll('ytmusic-player-queue-item'));\
+        (function(){\(queueItemsJS)var want=\(jsLiteral(title)),by=\(jsLiteral(artist));var q=ytQueue();\
         function x(e,s){var n=e.querySelector(s);return n?n.textContent.trim():'';}\
         var e=q.find(function(e){return x(e,'.song-title')===want&&(!by||x(e,'.byline').indexOf(by)>=0);})\
         ||q.find(function(e){return x(e,'.song-title')===want;});if(!e)return '';\
