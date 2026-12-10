@@ -1,13 +1,15 @@
 #!/bin/bash
 # Builds build/Lyrics Overlay.app.
 #   CONFIG=debug|release (default release)
+#   OUT_DIR=...          where the app goes (default build/), e.g. to leave a running copy alone
 #   SIGN_IDENTITY="..."  stable signing identity; without one the app is ad-hoc signed and
 #                        macOS asks for Automation (Apple Events) permission again after every rebuild.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CONFIG="${CONFIG:-release}"
-APP="$ROOT/build/Lyrics Overlay.app"
+OUT_DIR="${OUT_DIR:-$ROOT/build}"
+APP="$OUT_DIR/Lyrics Overlay.app"
 
 swift build --package-path "$ROOT" -c "$CONFIG"
 BIN_DIR="$(swift build --package-path "$ROOT" -c "$CONFIG" --show-bin-path)"

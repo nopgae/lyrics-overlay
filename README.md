@@ -1,6 +1,6 @@
 # Lyrics Overlay
 
-> **English summary:** A native macOS menu-bar app (Swift/AppKit/SwiftUI) that shows time-synced lyrics for whatever is playing (Apple Music, Spotify, YouTube Music web/app, local files) in the menu bar, a karaoke panel, a full-lyrics window, or under the notch. Lyrics come from LRCLIB/NetEase with duration-based validation and a disk cache. Core parsing/sync logic is unit-tested (`swift test`). Originally prototyped in Python/PyObjC (tag `python-v0.5`).
+> **English summary:** A native macOS menu-bar app (Swift/AppKit/SwiftUI) that shows time-synced lyrics for whatever is playing (Apple Music, Spotify, YouTube Music web/app, local files) in the menu bar, a karaoke panel, a full-lyrics window, or under the notch. Lyrics come from LRCLIB/NetEase (then the YouTube Music page) with duration-based validation and a disk cache; a Cover Flow browses recent and queued tracks. Core parsing/sync logic is unit-tested (`swift test`). Originally prototyped in Python/PyObjC (tag `python-v0.5`).
 
 macOS 메뉴바 가사 앱. 지금 재생 중인 곡의 싱크 가사를 메뉴바, 노래방 패널, 전체 가사 창, 노치 아래에 보여준다.
 
@@ -21,6 +21,7 @@ YT Music 앱에서 실제로 재생하면서 찍은 화면이다(가사: LRCLIB)
 | 메뉴바 | 현재 가사(길이 조절). 클릭하면 앨범아트·재생 컨트롤·딜레이·플레이어 선택 창 |
 | 노래방 패널 | 현재 줄이 왼쪽→오른쪽으로 채워지는 플로팅 패널. 앨범색 배경, 모든 Space와 전체화면 위에 표시 |
 | 전체 가사 창 | 앨범색 메시 그라데이션 배경, 줄을 클릭하면 그 위치로 이동, 전체화면 지원 |
+| Cover Flow | 들은 곡과 YouTube Music 다음 곡을 커버로 넘겨 보기. 클릭 = 그 곡 가사, 더블클릭 = 그 곡 재생(YouTube Music), 6초 뒤 현재 곡으로 복귀 |
 | 노치 | 메뉴바 아이콘이 노치에 가려지면 노치 아래로 가사를 표시 (설정: 끔/자동/항상) |
 | 설정 | 일반·노래방·싱크·정보 |
 
@@ -33,7 +34,9 @@ YT Music 앱에서 실제로 재생하면서 찍은 화면이다(가사: LRCLIB)
 | YT Music.app 등 기타 앱 ("Other Apps") | 시스템 Now Playing (MediaRemote) |
 | 로컬 파일 (⌘O) | 직접 재생, 같은 이름의 `.lrc` 사용 |
 
-가사는 LRCLIB → NetEase 순으로 찾는다. 곡 길이로 결과를 검증하고, 찾은 가사는 디스크에 캐시한다(`~/Library/Caches/com.nopgae.lyrics-overlay`).
+가사는 LRCLIB → NetEase 순으로 찾고, YouTube Music이면 마지막으로 페이지의 가사 탭(싱크 없음)을 읽는다. 곡 길이로 결과를 검증하고, 찾은 가사는 디스크에 캐시한다(`~/Library/Caches/com.nopgae.lyrics-overlay`).
+
+커버가 400px보다 작으면(YT Music.app은 120px) iTunes Search API에서 1000px 커버를 찾아 바꾼다.
 
 ## 요구 사항
 
@@ -45,8 +48,10 @@ YT Music 앱에서 실제로 재생하면서 찍은 화면이다(가사: LRCLIB)
 ```bash
 scripts/build.sh               # build/Lyrics Overlay.app (release)
 scripts/dmg.sh                 # build/Lyrics-Overlay-<버전>.dmg (Applications로 드래그해 설치)
+OUT_DIR=/tmp/x scripts/dmg.sh  # 다른 폴더로 빌드 (build/의 실행 중인 앱을 덮어쓰지 않음)
 scripts/run.sh                 # debug 빌드 후 실행 + 로그
-swift test                     # LyricsCore 단위 테스트 (LIVE=1 이면 실제 LRCLIB 호출 포함)
+swift test                     # 단위 테스트 (LIVE=1 이면 실제 LRCLIB·iTunes 호출 포함,
+                               # node가 있으면 YouTube Music 페이지 스크립트도 가짜 페이지로 실행)
 scripts/snapshot.sh OUT        # 데모 데이터로 각 화면 PNG 캡처 (화면 기록 권한 필요)
                                # 실제 재생 화면: LYRICS_WAIT=6 으로 곡·가사·앨범 아트를 받은 뒤 캡처
 swift scripts/make_icon.swift  # 앱 아이콘 재생성
@@ -65,15 +70,17 @@ YouTube Music 웹(Chromium 계열)은 브라우저 메뉴 View → Developer →
 - 기본 빌드는 ad-hoc 서명이고 공증(notarization)을 하지 않아, 다른 Mac에서 DMG로 설치하면 처음 실행 시 Gatekeeper 경고가 뜬다.
 - 시스템 Now Playing은 비공개 프레임워크(MediaRemote)를 `/usr/bin/perl` 경유로 읽는 우회 방식이라 macOS 업데이트로 깨질 수 있다.
 - 가사 싱크 품질은 LRCLIB/NetEase에 올라온 LRC에 의존한다. 가사가 없거나 타이밍이 틀린 곡은 딜레이 조절로만 보정된다.
+- YouTube Music 웹 연동(현재 곡·대기열·가사 탭·더블클릭 재생)은 페이지 구조를 읽는 방식이라 YouTube Music 화면 개편으로 깨질 수 있다. Cover Flow의 들은 곡 목록은 앱을 끄면 사라진다.
 
 ## 구조
 
-- `Sources/LyricsCore`: LRC 파싱, 싱크, 가사 검색/캐시. AppKit이 없어서 단위 테스트 대상
+- `Sources/LyricsCore`: LRC 파싱, 싱크, 가사 검색/캐시, 고해상도 커버 검색. AppKit이 없어서 단위 테스트 대상
+- `Tests/LyricsOverlayTests`: 앱 쪽 순수 로직과 YouTube Music 페이지 스크립트(node) 테스트
 - `Sources/LyricsOverlay/Players`: 플레이어 연동. AppleScript는 직렬 큐 하나에서만 실행
 - `Sources/NowPlayingHelper`: 시스템 Now Playing을 읽는 라이브러리. macOS 15.4부터 MediaRemote가
   Apple 서명 프로세스에만 응답하므로 `/usr/bin/perl` 안에서 실행되고 JSON 줄로 결과를 보낸다
 - `Sources/LyricsOverlay/LyricsModel.swift`: 상태, 폴링/알림, 다음 줄까지 대기하는 타이머
-- `Sources/LyricsOverlay/Views`, `*Panel.swift`, `*Window.swift`: 화면
+- `Sources/LyricsOverlay/Views`, `*Panel.swift`, `*Window.swift`: 화면 (`CoverFlowView.swift`: Cover Flow)
 - `docs/LYRIC_FEVER_NOTES.md`: Lyric Fever 소스 분석 노트
 
 ## 이전 버전
