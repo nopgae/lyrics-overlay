@@ -8,17 +8,42 @@ struct FullLyricsView: View {
     @Environment(LyricsModel.self) private var model
 
     var body: some View {
-        GeometryReader { geo in
-            let wide = geo.size.width > 860
-            HStack(spacing: wide ? 56 : 0) {
-                if wide {
-                    NowPlayingColumn()
-                        .frame(width: min(340, geo.size.width * 0.32))
+        @Bindable var model = model
+        Group {
+            if model.showsCoverFlow {
+                // Covers on top, caption under them, then the lyrics of the opened (or playing) track.
+                GeometryReader { geo in
+                    VStack(spacing: 0) {
+                        CoverFlowView { model.browse($0) }
+                            .frame(height: geo.size.height * 0.75)
+                        LyricsColumn(centered: true)
+                            .padding(.horizontal, 64)
+                    }
+                    .padding(.top, 40)
                 }
-                LyricsColumn()
+            } else {
+                GeometryReader { geo in
+                    let wide = geo.size.width > 860
+                    HStack(spacing: wide ? 56 : 0) {
+                        if wide {
+                            NowPlayingColumn()
+                                .frame(width: min(340, geo.size.width * 0.32))
+                        }
+                        LyricsColumn()
+                    }
+                    .padding(.horizontal, wide ? 64 : 32)
+                    .padding(.top, 40)  // clear the transparent title bar
+                }
             }
-            .padding(.horizontal, wide ? 64 : 32)
-            .padding(.top, 40)  // clear the transparent title bar
+        }
+        .overlay(alignment: .topTrailing) {
+            Toggle(isOn: $model.showsCoverFlow) { Image(systemName: "square.stack") }
+                .toggleStyle(.button)
+                .buttonStyle(.plain)
+                .font(.system(size: 17))
+                .foregroundStyle(.white.opacity(model.showsCoverFlow ? 1 : 0.6))
+                .padding(12)
+                .help("Cover Flow: songs played recently")
         }
         .background { MeshBackground(palette: model.artworkPalette) }
         .environment(\.colorScheme, .dark)
@@ -42,34 +67,41 @@ private struct NowPlayingColumn: View {
     @Environment(LyricsModel.self) private var model
 
     var body: some View {
+        let browsed = model.browsedTrack
         VStack(alignment: .leading, spacing: 18) {
-            Spacer()
-            Group {
-                if let art = model.artwork {
-                    Image(nsImage: art).resizable().aspectRatio(contentMode: .fill)
-                } else {
-                    ZStack {
-                        Rectangle().fill(.white.opacity(0.08))
-                        Image(systemName: "music.note").font(.system(size: 64)).foregroundStyle(.white.opacity(0.4))
-                    }
+            if model.recentTracks.isEmpty {
+                ZStack {
+                    Rectangle().fill(.white.opacity(0.08))
+                    Image(systemName: "music.note").font(.system(size: 64)).foregroundStyle(.white.opacity(0.4))
                 }
+                .aspectRatio(1, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .frame(maxHeight: .infinity)
+            } else {
+                // Older tracks above the current one; click a cover to read its lyrics.
+                CoverFlowView(vertical: true) { model.browse($0) }
+                    .frame(maxHeight: .infinity)
             }
-            .aspectRatio(1, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(model.snapshot?.title ?? "Not Playing")
+                Text(browsed?.title ?? model.snapshot?.title ?? "Not Playing")
                     .font(.system(size: 22, weight: .bold))
                     .lineLimit(2)
-                Text(model.snapshot?.artist ?? "")
+                Text(browsed?.artist ?? model.snapshot?.artist ?? "")
                     .font(.system(size: 17))
                     .foregroundStyle(.white.opacity(0.65))
                     .lineLimit(1)
             }
             .foregroundStyle(.white)
 
-            ProgressBar()
+            if browsed != nil {
+                Button { model.browse(nil) } label: {
+                    Label("Back to Now Playing", systemImage: "arrow.uturn.backward")
+                }
+                .buttonStyle(.bordered)
+            } else {
+                ProgressBar()
+            }
 
             HStack(spacing: 40) {
                 Spacer()
@@ -79,8 +111,8 @@ private struct NowPlayingColumn: View {
                 Spacer()
             }
             .disabled(model.snapshot == nil)
-            Spacer()
         }
+        .padding(.bottom, 32)
     }
 }
 
@@ -121,15 +153,20 @@ private struct ProgressBar: View {
 
 private struct LyricsColumn: View {
     @Environment(LyricsModel.self) private var model
+    var centered = false
 
     var body: some View {
-        if model.lyrics.isEmpty {
+        // A past track picked in the cover flow is shown as plain text, all lines lit.
+        let browsing = model.browsedTrack != nil
+        let lines = browsing ? model.browsedLyrics : model.lyrics
+        let fetching = browsing ? model.isFetchingBrowsed : model.isFetchingLyrics
+        if lines.isEmpty {
             VStack(spacing: 10) {
-                Image(systemName: model.isFetchingLyrics ? "ellipsis" : "text.quote")
+                Image(systemName: fetching ? "ellipsis" : "text.quote")
                     .font(.system(size: 36))
-                    .symbolEffect(.variableColor.iterative, isActive: model.isFetchingLyrics)
-                Text(model.snapshot == nil ? "Play something to see lyrics" :
-                     model.isFetchingLyrics ? "Searching for lyrics…" : "No lyrics found")
+                    .symbolEffect(.variableColor.iterative, isActive: fetching)
+                Text(model.snapshot == nil && !browsing ? "Play something to see lyrics" :
+                     fetching ? "Searching for lyrics…" : "No lyrics found")
                     .font(.title3)
             }
             .foregroundStyle(.white.opacity(0.6))
@@ -137,22 +174,23 @@ private struct LyricsColumn: View {
         } else {
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: 22) {
+                    LazyVStack(alignment: centered ? .center : .leading, spacing: 22) {
                         // Lets the first and last lines reach the vertical centre
                         Color.clear.frame(height: 220)
-                        ForEach(Array(model.lyrics.enumerated()), id: \.offset) { i, line in
-                            LyricRow(line: line, distance: model.currentIndex.map { abs($0 - i) } ?? 3)
+                        ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
+                            LyricRow(line: line, distance: browsing ? 0 : model.currentIndex.map { abs($0 - i) } ?? 3,
+                                     centered: centered)
                                 .id(i)
                         }
                         Color.clear.frame(height: 320)
                     }
-                    .padding(.trailing, 24)
+                    .padding(.trailing, centered ? 0 : 24)
                 }
                 .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12),
                                              .init(color: .black, location: 0.85), .init(color: .clear, location: 1)],
                                      startPoint: .top, endPoint: .bottom))
                 .onChange(of: model.currentIndex, initial: true) { _, idx in
-                    guard let idx else { return }
+                    guard let idx, !browsing else { return }
                     withAnimation(.spring(duration: 0.6)) { proxy.scrollTo(idx, anchor: UnitPoint(x: 0, y: 0.38)) }
                 }
             }
@@ -165,6 +203,7 @@ private struct LyricRow: View {
     let line: LyricLine
     /// Lines away from the current one (0 = current)
     let distance: Int
+    var centered = false
     @State private var hovering = false
 
     var body: some View {
@@ -173,8 +212,9 @@ private struct LyricRow: View {
             .font(.system(size: 30, weight: .bold))
             .foregroundStyle(.white.opacity(isCurrent ? 1 : hovering ? 0.7 : 0.35))
             .blur(radius: isCurrent || hovering ? 0 : min(Double(distance), 4) * 0.5)
-            .scaleEffect(isCurrent ? 1 : 0.94, anchor: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .multilineTextAlignment(centered ? .center : .leading)
+            .scaleEffect(isCurrent ? 1 : 0.94, anchor: centered ? .center : .leading)
+            .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
             .padding(.vertical, 4)
             .padding(.horizontal, 10)
             .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(hovering && canSeek ? 0.08 : 0)))
@@ -188,7 +228,7 @@ private struct LyricRow: View {
             .help(canSeek ? "Play from here" : "")
     }
 
-    private var canSeek: Bool { model.lyricsAreSynced && model.snapshot != nil }
+    private var canSeek: Bool { model.lyricsAreSynced && model.snapshot != nil && model.browsedTrack == nil }
 }
 
 private struct IconButton: View {

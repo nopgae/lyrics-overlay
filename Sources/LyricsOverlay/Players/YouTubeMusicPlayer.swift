@@ -8,16 +8,23 @@ final class YouTubeMusicPlayer: MusicSource {
     private struct Browser {
         var name: String
         var bundleID: String
-        var jsVerb: String   // Safari: "do JavaScript", Chromium: "execute javascript"
+        var chromium = true
+
+        /// Safari: `do JavaScript js in t`; Chromium: `execute t javascript js` (the Safari form doesn't compile there).
+        func command(_ js: String) -> String {
+            chromium ? "execute t javascript \(js)" : "do JavaScript \(js) in t"
+        }
     }
 
     private let browsers = [
-        Browser(name: "Safari", bundleID: "com.apple.Safari", jsVerb: "do JavaScript"),
-        Browser(name: "Google Chrome", bundleID: "com.google.Chrome", jsVerb: "execute javascript"),
-        Browser(name: "Brave Browser", bundleID: "com.brave.Browser", jsVerb: "execute javascript"),
-        Browser(name: "Microsoft Edge", bundleID: "com.microsoft.edgemac", jsVerb: "execute javascript"),
-        Browser(name: "Arc", bundleID: "company.thebrowser.Browser", jsVerb: "execute javascript"),
-        Browser(name: "Chromium", bundleID: "org.chromium.Chromium", jsVerb: "execute javascript"),
+        Browser(name: "Safari", bundleID: "com.apple.Safari", chromium: false),
+        Browser(name: "Google Chrome", bundleID: "com.google.Chrome"),
+        Browser(name: "Brave Browser", bundleID: "com.brave.Browser"),
+        Browser(name: "Microsoft Edge", bundleID: "com.microsoft.edgemac"),
+        Browser(name: "Arc", bundleID: "company.thebrowser.Browser"),
+        Browser(name: "Chromium", bundleID: "org.chromium.Chromium"),
+        Browser(name: "Aside", bundleID: "at.studio.AsideBrowser"),
+        Browser(name: "ego lite", bundleID: "com.citrolabs.ego.lite"),
     ]
 
     /// Browser that was playing last time; checked first.
@@ -34,6 +41,46 @@ final class YouTubeMusicPlayer: MusicSource {
     artist:(m&&m.artist)||(a?a.textContent.trim():''),album:(m&&m.album)||'',artwork:art,\
     currentTime:v.currentTime,duration:v.duration||0,paused:v.paused});})()
     """
+
+    /// Up to 10 queue entries after the playing one (the queue panel exists even while closed).
+    private static let queueJS = """
+    (function(){var q=[].slice.call(document.querySelectorAll('ytmusic-player-queue-item'));\
+    var cur=q.findIndex(function(e){var s=e.getAttribute('play-button-state');\
+    return e.hasAttribute('selected')||s==='playing'||s==='paused';});\
+    if(cur<0)return '[]';\
+    return JSON.stringify(q.slice(cur+1,cur+11).map(function(e){\
+    function x(s){var n=e.querySelector(s);return n?n.textContent.trim():'';}\
+    var im=e.querySelector('img');\
+    return {title:x('.song-title'),artist:x('.byline'),duration:x('.duration'),art:im?im.src:''};}));})()
+    """
+
+    private struct QueueItem: Decodable {
+        var title: String
+        var artist: String
+        var duration: String
+        var art: String
+    }
+
+    /// The tracks queued after the current one, with cover URLs scaled up to 544 px.
+    func upcoming() async -> [(track: RecentTrack, artworkURL: URL?)] {
+        guard let b = browsers.first(where: { $0.name == lastBrowser }),
+              let raw = await runJS(Self.queueJS, in: b, cache: true),
+              let items = try? JSONDecoder().decode([QueueItem].self, from: Data(raw.utf8)) else { return [] }
+        return items.filter { !$0.title.isEmpty }.map { i in
+            (RecentTrack(title: i.title, artist: i.artist, album: "", duration: Self.seconds(i.duration)),
+             i.art.hasPrefix("http") ? URL(string: Self.largeThumbnail(i.art)) : nil)
+        }
+    }
+
+    /// "3:45" or "1:02:03" → seconds; 0 when unknown.
+    static func seconds(_ text: String) -> TimeInterval {
+        text.split(separator: ":").reduce(0) { $0 * 60 + (Double($1) ?? 0) }
+    }
+
+    /// Queue thumbnails are 60 px (`…=w60-h60-l90-rj`); Google's image CDN serves any size.
+    static func largeThumbnail(_ url: String) -> String {
+        url.replacingOccurrences(of: #"=w\d+-h\d+"#, with: "=w544-h544", options: .regularExpression)
+    }
 
     private struct State: Decodable {
         var title: String
@@ -92,7 +139,7 @@ final class YouTubeMusicPlayer: MusicSource {
             repeat with w in windows
                 repeat with t in tabs of w
                     if URL of t contains "music.youtube.com" then
-                        return (\(b.jsVerb) \(appleScriptLiteral(js)) in t) as string
+                        return (\(b.command(appleScriptLiteral(js)))) as string
                     end if
                 end repeat
             end repeat

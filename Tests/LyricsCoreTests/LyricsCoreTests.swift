@@ -179,3 +179,37 @@ final class FailingProtocol: URLProtocol {
     }
     override func stopLoading() {}
 }
+
+final class ArtworkFinderTests: XCTestCase {
+    private let items = [
+        ArtworkFinder.Item(trackName: "Through the Night [Piano]", artistName: "Flow Music", trackTimeMillis: 236957,
+                           artworkUrl100: "https://x/piano/100x100bb.jpg"),
+        ArtworkFinder.Item(trackName: "Through the Night", artistName: "IU", trackTimeMillis: 253293,
+                           artworkUrl100: "https://x/iu/100x100bb.jpg"),
+    ]
+
+    func testPicksByDurationWhenStoreTranslatedTheTitle() {
+        XCTAssertEqual(ArtworkFinder.pick(items, title: "밤편지", artist: "아이유", duration: 254)?.absoluteString,
+                       "https://x/iu/1000x1000bb.jpg")
+    }
+
+    func testRejectsWhenNothingMatches() {
+        XCTAssertNil(ArtworkFinder.pick(items, title: "밤편지", artist: "아이유", duration: 200))
+        XCTAssertNil(ArtworkFinder.pick(items, title: "밤편지", artist: "아이유", duration: 0))
+        XCTAssertNil(ArtworkFinder.pick(items, title: "Through the Night", artist: "Someone Else", duration: 0))
+    }
+
+    /// A music video is longer than the album cut, so the length can't match.
+    func testFallsBackToTitleAndArtist() {
+        XCTAssertEqual(ArtworkFinder.pick(items, title: "Through the Night (Official Video)", artist: "IU - Topic",
+                                          duration: 300)?.absoluteString,
+                       "https://x/iu/1000x1000bb.jpg")
+    }
+
+    /// Live iTunes check; skipped unless LIVE=1.
+    func testLiveITunes() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["LIVE"] == "1")
+        let url = await ArtworkFinder.hiResURL(title: "Hype Boy", artist: "NewJeans", duration: 179)
+        XCTAssertTrue(url?.absoluteString.hasSuffix("1000x1000bb.jpg") == true)
+    }
+}

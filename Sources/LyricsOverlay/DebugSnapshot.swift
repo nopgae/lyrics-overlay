@@ -6,7 +6,8 @@ import SwiftUI
 /// regular on-screen window, writes its window number to that file, and quits after
 /// a few seconds, so `screencapture -l <id>` can grab it. `LYRICS_DEMO=1` fills it
 /// with a fake track; `LYRICS_DARK=0|1` forces the appearance;
-/// `LYRICS_TARGET=karaoke` captures the karaoke panel instead.
+/// `LYRICS_TARGET=karaoke` captures the karaoke panel instead
+/// (`full`, plus `LYRICS_COVERFLOW=1` for the cover flow).
 enum DebugSnapshot {
     @MainActor
     static func runIfRequested(model: LyricsModel, karaoke: KaraokePanelController?, notch: NotchPanelController?,
@@ -38,6 +39,7 @@ enum DebugSnapshot {
             return
         }
         if env["LYRICS_TARGET"] == "full" {
+            model.showsCoverFlow = env["LYRICS_COVERFLOW"] == "1"
             fullLyrics.show()
             DispatchQueue.main.asyncAfter(deadline: .now() + wait + 1.5) {
                 try? String(fullLyrics.window.windowNumber).write(toFile: path, atomically: true, encoding: .utf8)
@@ -105,6 +107,24 @@ extension LyricsModel {
                       (0.12, 0.18, 0.32), (0.22, 0.26, 0.40), (0.30, 0.28, 0.38)]
                 .map { NSColor(red: $0.0, green: $0.1, blue: $0.2, alpha: 1) }
         )
+        // Made-up titles on plain gradients, so nothing copyrighted ends up in screenshots
+        let hues: [CGFloat] = [0.02, 0.58, 0.12, 0.75, 0.33, 0.9, 0.5, 0.62]
+        debugSet(recent: hues.enumerated().map { i, h in
+            RecentTrack(title: i == hues.count - 1 ? "Night Drive" : "Demo Song \(i + 1)", artist: "Demo Artist",
+                        album: "", duration: 179, artwork: Self.demoCover(hue: h))
+        })
+    }
+
+    private static func demoCover(hue: CGFloat) -> NSImage {
+        NSImage(size: NSSize(width: 600, height: 600), flipped: false) { r in
+            NSGradient(colors: [NSColor(hue: hue, saturation: 0.7, brightness: 0.95, alpha: 1),
+                                NSColor(hue: (hue + 0.08).truncatingRemainder(dividingBy: 1), saturation: 0.8,
+                                        brightness: 0.35, alpha: 1)])?
+                .draw(in: r, angle: -60)
+            NSColor.white.withAlphaComponent(0.85).setFill()
+            NSBezierPath(ovalIn: r.insetBy(dx: 200, dy: 200)).fill()
+            return true
+        }
     }
 }
 #endif

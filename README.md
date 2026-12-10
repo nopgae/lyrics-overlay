@@ -29,7 +29,7 @@ YT Music 앱에서 실제로 재생하면서 찍은 화면이다(가사: LRCLIB)
 | 플레이어 | 읽는 방법 |
 |---|---|
 | Music.app, Spotify | AppleScript + 시스템 알림으로 곡 변경 즉시 감지 |
-| YouTube Music 웹 (Safari/Chrome/Brave/Edge/Arc) | 탭에서 JavaScript 실행 |
+| YouTube Music 웹 (Safari/Chrome/Brave/Edge/Arc/Aside/ego) | 탭에서 JavaScript 실행 (대기열의 다음 곡 커버도 미리 받음) |
 | YT Music.app 등 기타 앱 ("Other Apps") | 시스템 Now Playing (MediaRemote) |
 | 로컬 파일 (⌘O) | 직접 재생, 같은 이름의 `.lrc` 사용 |
 

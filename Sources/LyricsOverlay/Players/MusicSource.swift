@@ -148,3 +148,15 @@ final class SpotifyPlayer: ScriptablePlayer {
     init() { super.init(id: .spotify, bundleID: "com.spotify.client", durationScale: 1000) }
     override var extraProperty: String { "artwork url of t" }
 }
+
+/// One entry of the cover flow's play history.
+struct RecentTrack: Identifiable {
+    let id = UUID()
+    var title: String
+    var artist: String
+    var album: String
+    var duration: TimeInterval
+    var artwork: NSImage?
+
+    var key: String { "\(title)\u{1}\(artist)" }
+}

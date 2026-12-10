@@ -20,8 +20,23 @@ final class LyricsModel {
         didSet {
             artworkColor = artwork.flatMap(Self.averageColor)
             artworkPalette = artwork.flatMap(Self.gridPalette) ?? []
+            if let i = recentTracks.indices.last, recentTracks[i].key == snapshot?.trackKey {
+                recentTracks[i].artwork = artwork
+            }
         }
     }
+    /// Tracks played this session, oldest first; the last one is the current track.
+    // shortcut: kept in memory only, persist if users want history across launches.
+    private(set) var recentTracks: [RecentTrack] = []
+    /// YouTube Music's queue after the current track, covers downloaded ahead of time.
+    private(set) var upcomingTracks: [RecentTrack] = []
+    /// History, then the current track, then the queue: what the cover flow shows.
+    var flowTracks: [RecentTrack] { recentTracks + upcomingTracks }
+    var flowCurrentIndex: Int { recentTracks.count - 1 }
+    /// A past track picked in the cover flow, whose lyrics are shown instead of the live ones.
+    private(set) var browsedTrack: RecentTrack?
+    private(set) var browsedLyrics: [LyricLine] = []
+    private(set) var isFetchingBrowsed = false
     /// Average artwork color, used to tint the karaoke strip.
     private(set) var artworkColor: NSColor?
     /// 3×3 grid of region colors (row-major, top-left first) for the full-screen mesh background.
@@ -93,6 +108,8 @@ final class LyricsModel {
 
     /// Whether the full lyrics window is open (kept up to date by its controller).
     var isFullLyricsOpen = false
+    /// Whether the full lyrics window shows the cover flow instead of lyrics.
+    var showsCoverFlow = false
 
     // Window actions; set by AppDelegate, which owns the windows.
     @ObservationIgnored var showFullLyrics: () -> Void = {}
@@ -237,9 +254,13 @@ final class LyricsModel {
         }
         missCount = 0
         let trackChanged = new.trackKey != snapshot?.trackKey
+        let artworkChanged = new.artworkURL != snapshot?.artworkURL
         snapshot = new
         if trackChanged {
             trackDidChange(new)
+        } else if artworkChanged {
+            // YT Music.app sends the new title before the new cover.
+            loadArtwork(new, replacingSharp: false)
         }
         restartLineTimer()
     }
@@ -249,6 +270,13 @@ final class LyricsModel {
         lyrics = []
         currentIndex = nil
         artwork = nil
+        // A queued track keeps its identity (and prefetched cover) as it becomes current.
+        let queued = upcomingTracks.first { $0.key == s.trackKey }
+        upcomingTracks.removeAll { $0.key == s.trackKey }
+        recentTracks.removeAll { $0.key == s.trackKey }
+        recentTracks.append(queued ?? RecentTrack(title: s.title, artist: s.artist, album: s.album, duration: s.duration))
+        if recentTracks.count > Self.recentLimit { recentTracks.removeFirst() }
+        if let cover = queued?.artwork { artwork = cover }
         let query = TrackQuery(title: s.title, artist: s.artist, album: s.album, duration: s.duration)
         if s.source == .localFile, let sidecar = localPlayer.sidecarLyrics {
             fetchTask?.cancel()
@@ -261,12 +289,63 @@ final class LyricsModel {
             fetchLyrics(query)
         }
 
+        loadArtwork(s, replacingSharp: queued?.artwork == nil)
+        refreshUpcoming(s)
+    }
+
+    // shortcut: the queue is read once per track change, so edits to it mid-song show up at the next song.
+    private func refreshUpcoming(_ s: PlaybackSnapshot) {
+        guard s.source == .youtubeMusic,
+              let yt = sources.first(where: { $0.id == .youtubeMusic }) as? YouTubeMusicPlayer else {
+            upcomingTracks = []
+            return
+        }
+        let key = s.trackKey
+        Task {
+            let items = await yt.upcoming()
+            guard snapshot?.trackKey == key else { return }
+            let old = upcomingTracks
+            upcomingTracks = items.map { item in old.first { $0.key == item.track.key } ?? item.track }
+            for item in items {
+                guard let i = upcomingTracks.firstIndex(where: { $0.key == item.track.key }),
+                      upcomingTracks[i].artwork == nil else { continue }
+                // No thumbnail URL (not loaded by the page yet): ask iTunes instead.
+                var url = item.artworkURL
+                if url == nil {
+                    url = await ArtworkFinder.hiResURL(title: item.track.title, artist: item.track.artist,
+                                                       duration: item.track.duration)
+                }
+                let image = await downloadArtwork(url)
+                guard snapshot?.trackKey == key,
+                      let j = upcomingTracks.firstIndex(where: { $0.key == item.track.key }) else { return }
+                upcomingTracks[j].artwork = image
+            }
+        }
+    }
+
+    /// `replacingSharp: false` keeps a high-resolution cover already found for this track.
+    private func loadArtwork(_ s: PlaybackSnapshot, replacingSharp: Bool) {
         let source = sources.first { $0.id == s.source }
         let key = s.trackKey
         Task {
             let image = await source?.artwork(for: s)
-            if snapshot?.trackKey == key { artwork = image }
+            guard snapshot?.trackKey == key, replacingSharp || !Self.isSharp(artwork) else { return }
+            artwork = image
+            // Thumbnails (YT Music.app sends 120 px) look blurry in the full lyrics window.
+            if !Self.isSharp(image),
+               let url = await ArtworkFinder.hiResURL(title: s.title, artist: s.artist, duration: s.duration),
+               let big = await downloadArtwork(url), snapshot?.trackKey == key {
+                artwork = big
+            }
         }
+    }
+
+    #if DEBUG
+    func debugSet(recent: [RecentTrack]) { recentTracks = recent }
+    #endif
+
+    private static func isSharp(_ image: NSImage?) -> Bool {
+        (image?.representations.first?.pixelsWide ?? 0) >= 400
     }
 
     // MARK: - Lyrics
@@ -292,6 +371,28 @@ final class LyricsModel {
                 lyricsStatus = "No lyrics found"
             }
             restartLineTimer()
+        }
+    }
+
+    static let recentLimit = 20
+
+    /// Shows a past track's lyrics (from the disk cache, usually), or nil / the current
+    /// track to go back to the live lyrics. Playback isn't touched.
+    func browse(_ track: RecentTrack?) {
+        guard let track, track.key != snapshot?.trackKey else {
+            browsedTrack = nil
+            browsedLyrics = []
+            return
+        }
+        browsedTrack = track
+        browsedLyrics = []
+        isFetchingBrowsed = true
+        Task {
+            let r = await fetcher.search(TrackQuery(title: track.title, artist: track.artist,
+                                                    album: track.album, duration: track.duration))
+            guard browsedTrack?.id == track.id else { return }
+            browsedLyrics = r?.lines ?? []
+            isFetchingBrowsed = false
         }
     }
 

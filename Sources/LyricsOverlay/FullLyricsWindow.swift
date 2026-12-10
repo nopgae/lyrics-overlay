@@ -4,6 +4,7 @@ import SwiftUI
 /// Regular window (resizable, can go full screen) hosting `FullLyricsView`.
 @MainActor
 final class FullLyricsWindowController: NSObject, NSWindowDelegate {
+    static let autosaveName = "FullLyricsWindow"
     let window: NSWindow
     private let model: LyricsModel
     /// Set while leaving full screen on the way to closing; the close happens once
@@ -25,9 +26,9 @@ final class FullLyricsWindowController: NSObject, NSWindowDelegate {
         window.minSize = NSSize(width: 480, height: 420)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: FullLyricsView().environment(model))
-        window.setFrameAutosaveName("FullLyricsWindow")
+        window.setFrameAutosaveName(Self.autosaveName)
         window.delegate = self
-        if !window.setFrameUsingName("FullLyricsWindow") { window.center() }
+        if !window.setFrameUsingName(Self.autosaveName) { window.center() }
     }
 
     func show() {
