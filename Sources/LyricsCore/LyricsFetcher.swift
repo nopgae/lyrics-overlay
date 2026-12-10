@@ -5,11 +5,20 @@ public struct LyricsResult: Codable, Equatable, Sendable {
     public var lines: [LyricLine]
     public var source: String   // "LRCLIB" | "NetEase"
     public var synced: Bool     // false → timestamps are estimated from plain text
+    /// Length of the track these lyrics were found for (nil in caches written before 1.1).
+    public var duration: TimeInterval?
 
-    public init(lines: [LyricLine], source: String, synced: Bool) {
+    public init(lines: [LyricLine], source: String, synced: Bool, duration: TimeInterval? = nil) {
         self.lines = lines
         self.source = source
         self.synced = synced
+        self.duration = duration
+    }
+
+    /// Whether these lyrics belong to `q`'s recording: a radio edit and the album version share
+    /// title and artist, and so the cache key, but not their timings.
+    func fits(_ q: TrackQuery) -> Bool {
+        duration.map { LyricsFetcher.durationOK($0, q.duration) } ?? true
     }
 }
 
@@ -28,6 +37,7 @@ public struct TrackQuery: Hashable, Sendable {
     }
 
     var cacheKey: String { "\(title.lowercased())\u{1}\(artist.lowercased())" }
+    var missKey: String { cacheKey + "\u{1}\(Int(duration.rounded()))" }
 }
 
 /// Fetches time-synced lyrics: LRCLIB (exact + search in parallel) first, NetEase as
@@ -40,8 +50,10 @@ public actor LyricsFetcher {
     struct TransientError: Error {}
 
     private let session: URLSession
-    // nil value = every provider answered "not found" (a miss worth remembering)
-    private var cache: [String: LyricsResult?] = [:]
+    // shortcut: one entry per title+artist, so two lengths of a song take turns refetching; key by length if that matters.
+    private var cache: [String: LyricsResult] = [:]
+    /// Queries every provider answered "not found" for (worth remembering for the session).
+    private var misses: Set<String> = []
     /// Found lyrics are also kept here across launches (misses are not: the
     /// databases grow, so a miss is re-checked next launch).
     private let cacheDirectory: URL?
@@ -63,13 +75,15 @@ public actor LyricsFetcher {
 
     public func forget(_ q: TrackQuery) {
         cache[q.cacheKey] = nil
+        misses.remove(q.missKey)
         if let file = diskFile(q) { try? FileManager.default.removeItem(at: file) }
     }
 
     public func search(_ q: TrackQuery) async -> LyricsResult? {
-        if let hit = cache[q.cacheKey] { return hit }
+        if let hit = cache[q.cacheKey], hit.fits(q) { return hit }
+        if misses.contains(q.missKey) { return nil }
         if let file = diskFile(q), let data = try? Data(contentsOf: file),
-           let saved = try? JSONDecoder().decode(LyricsResult.self, from: data) {
+           let saved = try? JSONDecoder().decode(LyricsResult.self, from: data), saved.fits(q) {
             cache[q.cacheKey] = saved
             return saved
         }
@@ -99,7 +113,7 @@ public actor LyricsFetcher {
             return remember(q, LyricsResult(lines: Self.estimateTiming(plain, duration: q.duration), source: "LRCLIB", synced: false))
         }
         // A network blip must not hide lyrics for the rest of the session.
-        if !hadError { cache[q.cacheKey] = .some(nil) }
+        if !hadError { misses.insert(q.missKey) }
         return nil
     }
 
@@ -107,6 +121,8 @@ public actor LyricsFetcher {
     public func store(_ q: TrackQuery, _ r: LyricsResult) { _ = remember(q, r) }
 
     private func remember(_ q: TrackQuery, _ r: LyricsResult) -> LyricsResult {
+        var r = r
+        if r.duration == nil, q.duration > 0 { r.duration = q.duration }
         cache[q.cacheKey] = r
         if let file = diskFile(q), let data = try? JSONEncoder().encode(r) {
             try? data.write(to: file, options: .atomic)

@@ -181,6 +181,49 @@ final class LyricsFetcherTests: XCTestCase {
         XCTAssertNil(afterForget, "forgotten lyrics must not come back from disk")
     }
 
+    /// A radio edit and the album version share title and artist: the cached lyrics of one
+    /// must not be served for the other (their timings differ).
+    func testCachedLyricsAreNotServedForAnotherLength() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [CannedLRCLIBProtocol.self]  // answers with a 100 s track
+        let online = LyricsFetcher(session: URLSession(configuration: config), cacheDirectory: dir)
+        let album = await online.search(TrackQuery(title: "Song", artist: "Artist", duration: 100))
+        XCTAssertNotNil(album)
+
+        let offlineConfig = URLSessionConfiguration.ephemeral
+        offlineConfig.protocolClasses = [FailingProtocol.self]
+        let offline = LyricsFetcher(session: URLSession(configuration: offlineConfig), cacheDirectory: dir)
+        let edit = await offline.search(TrackQuery(title: "Song", artist: "Artist", duration: 240))
+        XCTAssertNil(edit, "the 100 s lyrics were served for a 240 s track")
+        let sameLength = await offline.search(TrackQuery(title: "Song", artist: "Artist", duration: 101))
+        XCTAssertEqual(sameLength, album, "within the tolerance it is the same recording")
+        let unknownLength = await offline.search(TrackQuery(title: "Song", artist: "Artist"))
+        XCTAssertEqual(unknownLength, album)
+    }
+
+    /// Cache files written before lengths were stored still load.
+    func testOldCacheFileWithoutLengthStillLoads() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [CannedLRCLIBProtocol.self]
+        let q = TrackQuery(title: "Old", artist: "Entry", duration: 100)
+        _ = await LyricsFetcher(session: URLSession(configuration: config), cacheDirectory: dir).search(q)
+        // Rewrite the file the way 1.0 saved it: no "duration" field
+        let file = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).first)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        json["duration"] = nil
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+
+        let offlineConfig = URLSessionConfiguration.ephemeral
+        offlineConfig.protocolClasses = [FailingProtocol.self]
+        let offline = LyricsFetcher(session: URLSession(configuration: offlineConfig), cacheDirectory: dir)
+        let hit = await offline.search(TrackQuery(title: "Old", artist: "Entry", duration: 240))
+        XCTAssertEqual(hit?.lines.first?.text, "Hello", "an entry without a length can't be checked, so it is trusted")
+    }
+
     /// Live LRCLIB check; skipped unless LIVE=1.
     func testLiveLRCLIB() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["LIVE"] == "1")
