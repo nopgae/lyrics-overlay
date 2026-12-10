@@ -81,6 +81,7 @@ YouTube Music 웹(Chromium 계열)은 브라우저 메뉴 View → Developer →
   Apple 서명 프로세스에만 응답하므로 `/usr/bin/perl` 안에서 실행되고 JSON 줄로 결과를 보낸다
 - `Sources/LyricsOverlay/LyricsModel.swift`: 상태, 폴링/알림, 다음 줄까지 대기하는 타이머
 - `Sources/LyricsOverlay/Views`, `*Panel.swift`, `*Window.swift`: 화면 (`CoverFlowView.swift`: Cover Flow)
+- `docs/HANDOFF.md`: 이어서 작업할 때 볼 인계 문서(검증 방법, 미검증 항목)
 - `docs/LYRIC_FEVER_NOTES.md`: Lyric Fever 소스 분석 노트
 
 ## 이전 버전
