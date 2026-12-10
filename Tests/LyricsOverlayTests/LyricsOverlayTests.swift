@@ -342,11 +342,14 @@ final class AdTransitionTests: XCTestCase {
 
     private let source = ScriptedSource()
     private var model: LyricsModel!
+    /// nil: these tests must never touch the real history in ~/Library/Caches.
+    private let historyDirectory: URL? = nil
 
     override func setUp() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [Offline.self]
-        model = LyricsModel(sources: [source], fetcher: LyricsFetcher(session: URLSession(configuration: config)))
+        model = LyricsModel(sources: [source], fetcher: LyricsFetcher(session: URLSession(configuration: config)),
+                            historyDirectory: historyDirectory)
     }
 
     private func song(_ title: String, at position: TimeInterval) -> PlaybackSnapshot {
@@ -391,5 +394,57 @@ final class AdTransitionTests: XCTestCase {
         try await play(ad) { model.isAdPlaying }
         XCTAssertNil(model.snapshot, "an ad alone is not a track")
         XCTAssertTrue(model.recentTracks.isEmpty)
+    }
+}
+
+/// The Cover Flow history survives a relaunch, covers included (in a temporary folder).
+@MainActor
+final class HistoryPersistenceTests: XCTestCase {
+    private let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    private func makeModel(_ source: AdTransitionTests.ScriptedSource) -> LyricsModel {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [AdTransitionTests.Offline.self]
+        return LyricsModel(sources: [source], fetcher: LyricsFetcher(session: URLSession(configuration: config)),
+                           historyDirectory: dir)
+    }
+
+    private func waitFor(_ done: () -> Bool) async throws {
+        for _ in 0..<300 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(done(), "timed out")
+    }
+
+    /// Plays each title in turn and waits until its cover is on disk.
+    private func play(_ titles: [String], on model: LyricsModel, _ source: AdTransitionTests.ScriptedSource) async throws {
+        for title in titles {
+            source.current = PlaybackSnapshot(source: .youtubeMusic, title: title, artist: "Artist", album: "",
+                                              position: 0, duration: 200, isPaused: false, fetchedAt: Date())
+            model.requestPoll()
+            let cover = LyricsModel.coverFile("\(title)\u{1}Artist", in: dir).path
+            try await waitFor { FileManager.default.fileExists(atPath: cover) }
+        }
+    }
+
+    func testHistoryAndCoversComeBackAfterRelaunch() async throws {
+        let source = AdTransitionTests.ScriptedSource()
+        try await play(["One", "Two"], on: makeModel(source), source)
+
+        let relaunched = makeModel(AdTransitionTests.ScriptedSource())
+        XCTAssertEqual(relaunched.recentTracks.map(\.title), ["One", "Two"])
+        XCTAssertEqual(relaunched.recentTracks.last?.artwork?.representations.first?.pixelsWide, 500)
+    }
+
+    func testCoversOfDroppedTracksAreDeleted() async throws {
+        let source = AdTransitionTests.ScriptedSource()
+        let model = makeModel(source)
+        try await play((1...(LyricsModel.recentLimit + 2)).map { "Song \($0)" }, on: model, source)
+        let covers = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".jpg") }
+        XCTAssertEqual(covers.count, LyricsModel.recentLimit)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: LyricsModel.coverFile("Song 1\u{1}Artist", in: dir).path))
+        XCTAssertEqual(makeModel(AdTransitionTests.ScriptedSource()).recentTracks.count, LyricsModel.recentLimit)
     }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import CoreImage
+import CryptoKit
 import LyricsCore
 import Observation
 import UniformTypeIdentifiers
@@ -22,11 +23,11 @@ final class LyricsModel {
             artworkPalette = artwork.flatMap(Self.gridPalette) ?? []
             if let i = recentTracks.indices.last, recentTracks[i].key == snapshot?.trackKey {
                 recentTracks[i].artwork = artwork
+                saveCover(recentTracks[i])
             }
         }
     }
-    /// Tracks played this session, oldest first; the last one is the current track.
-    // shortcut: kept in memory only, persist if users want history across launches.
+    /// Tracks played recently (kept across launches), oldest first; the last one is the current track.
     private(set) var recentTracks: [RecentTrack] = []
     /// YouTube Music's queue after the current track, covers downloaded ahead of time.
     private(set) var upcomingTracks: [RecentTrack] = []
@@ -167,8 +168,15 @@ final class LyricsModel {
     /// Notification-driven sources only need this to pick up seeks.
     private static let resyncInterval: TimeInterval = 4
 
-    /// Tests pass their own sources and an offline fetcher.
-    init(sources: [MusicSource]? = nil, fetcher: LyricsFetcher? = nil) {
+    /// Where the Cover Flow history and its covers are kept between launches.
+    private let historyDirectory: URL?
+    static let defaultHistoryDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+        .appendingPathComponent("com.nopgae.lyrics-overlay/history", isDirectory: true)
+
+    /// Tests pass their own sources, an offline fetcher and no (or a temporary) history folder.
+    init(sources: [MusicSource]? = nil, fetcher: LyricsFetcher? = nil,
+         historyDirectory: URL? = LyricsModel.defaultHistoryDirectory) {
+        self.historyDirectory = historyDirectory
         self.sources = sources ?? [AppleMusicPlayer(), SpotifyPlayer(), YouTubeMusicPlayer(), nowPlaying, localPlayer]
         self.fetcher = fetcher ?? LyricsFetcher(
             cacheDirectory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
@@ -185,6 +193,7 @@ final class LyricsModel {
         iconHidingEnabled = d.object(forKey: "hideIconsWhilePlaying") as? Bool ?? true
         iconsHidden = d.object(forKey: "iconsHiddenWhenIdle") as? Bool ?? true
         notchMode = d.string(forKey: "notchMode").flatMap(NotchMode.init(rawValue:)) ?? .auto
+        loadHistory()
         start()
     }
 
@@ -298,6 +307,7 @@ final class LyricsModel {
         recentTracks.removeAll { $0.key == s.trackKey }
         recentTracks.append(queued ?? RecentTrack(title: s.title, artist: s.artist, album: s.album, duration: s.duration))
         if recentTracks.count > Self.recentLimit { recentTracks.removeFirst() }
+        saveHistory()
         if let cover = queued?.artwork { artwork = cover }
         // A cover opened ahead of time (Up Next) that starts playing goes back to live, synced lyrics.
         if browsedTrack?.key == s.trackKey { browse(nil) }
@@ -370,6 +380,58 @@ final class LyricsModel {
     #if DEBUG
     func debugSet(recent: [RecentTrack]) { recentTracks = recent }
     #endif
+
+    // MARK: - History on disk
+
+    private struct SavedTrack: Codable {
+        var title: String
+        var artist: String
+        var album: String
+        var duration: TimeInterval
+    }
+
+    private func loadHistory() {
+        guard let dir = historyDirectory,
+              let data = try? Data(contentsOf: dir.appendingPathComponent("history.json")),
+              let saved = try? JSONDecoder().decode([SavedTrack].self, from: data) else { return }
+        recentTracks = saved.suffix(Self.recentLimit).map { t in
+            var track = RecentTrack(title: t.title, artist: t.artist, album: t.album, duration: t.duration)
+            track.artwork = NSImage(contentsOf: Self.coverFile(track.key, in: dir))
+            return track
+        }
+    }
+
+    /// Writes the list and drops covers of tracks that fell off it.
+    private func saveHistory() {
+        guard let dir = historyDirectory else { return }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let saved = recentTracks.map { SavedTrack(title: $0.title, artist: $0.artist, album: $0.album, duration: $0.duration) }
+        try? JSONEncoder().encode(saved).write(to: dir.appendingPathComponent("history.json"), options: .atomic)
+        let keep = Set(recentTracks.map { Self.coverFile($0.key, in: dir).lastPathComponent })
+        for file in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        where file.pathExtension == "jpg" && !keep.contains(file.lastPathComponent) {
+            try? fm.removeItem(at: file)
+        }
+        recentTracks.filter { $0.artwork != nil }.forEach { track in
+            if !fm.fileExists(atPath: Self.coverFile(track.key, in: dir).path) { saveCover(track) }
+        }
+    }
+
+    /// Called again when a sharper cover arrives for the same track, which replaces the file.
+    private func saveCover(_ track: RecentTrack) {
+        guard let dir = historyDirectory, let image = track.artwork,
+              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let jpeg = NSBitmapImageRep(cgImage: cg).representation(using: .jpeg, properties: [.compressionFactor: 0.8])
+        else { return }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? jpeg.write(to: Self.coverFile(track.key, in: dir), options: .atomic)
+    }
+
+    static func coverFile(_ key: String, in dir: URL) -> URL {
+        let hash = SHA256.hash(data: Data(key.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+        return dir.appendingPathComponent(hash + ".jpg")
+    }
 
     private static func isSharp(_ image: NSImage?) -> Bool {
         (image?.representations.first?.pixelsWide ?? 0) >= 400
