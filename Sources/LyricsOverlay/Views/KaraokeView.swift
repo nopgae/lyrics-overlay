@@ -13,15 +13,16 @@ struct KaraokeView: View {
     var body: some View {
         VStack(spacing: 6) {
             TimelineView(.animation(minimumInterval: 1 / 30, paused: !model.isPlaying)) { context in
-                KaraokeLine(text: model.currentLine ?? "",
-                            progress: progress(at: context.date),
+                // The song is held paused under an ad; say so instead of looking frozen.
+                KaraokeLine(text: model.isAdPlaying ? LyricsModel.adLabel : model.currentLine ?? "",
+                            progress: model.isAdPlaying ? 0 : progress(at: context.date),
                             fill: fillColor,
                             fontSize: model.karaokeFontSize)
             }
             .id(model.currentIndex)
             .transition(.opacity.combined(with: .offset(y: 6)))
 
-            if let next = model.nextLine, !next.isEmpty {
+            if let next = model.nextLine, !next.isEmpty, !model.isAdPlaying {
                 Text(next)
                     .font(.system(size: model.karaokeFontSize * 0.55, weight: .medium))
                     .foregroundStyle(.white.opacity(0.45))

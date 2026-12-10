@@ -7,7 +7,7 @@ import SwiftUI
 /// a few seconds, so `screencapture -l <id>` can grab it. `LYRICS_DEMO=1` fills it
 /// with a fake track; `LYRICS_DARK=0|1` forces the appearance;
 /// `LYRICS_TARGET=karaoke` captures the karaoke panel instead
-/// (`full`, plus `LYRICS_COVERFLOW=1` for the cover flow).
+/// (`full`, plus `LYRICS_COVERFLOW=1` for the cover flow; `LYRICS_AD=1` shows the ad state).
 enum DebugSnapshot {
     @MainActor
     static func runIfRequested(model: LyricsModel, karaoke: KaraokePanelController?, notch: NotchPanelController?,

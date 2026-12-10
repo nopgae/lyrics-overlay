@@ -28,5 +28,7 @@ shot empty_dark LYRICS_DARK=1
 shot full LYRICS_DEMO=1 LYRICS_TARGET=full
 shot coverflow LYRICS_DEMO=1 LYRICS_TARGET=full LYRICS_COVERFLOW=1
 shot karaoke LYRICS_DEMO=1 LYRICS_TARGET=karaoke
+shot karaoke_ad LYRICS_DEMO=1 LYRICS_TARGET=karaoke LYRICS_AD=1
 shot notch LYRICS_DEMO=1 LYRICS_TARGET=notch
+shot notch_ad LYRICS_DEMO=1 LYRICS_TARGET=notch LYRICS_AD=1
 for tab in 0 1 2 3; do shot "settings_$tab" LYRICS_SETTINGS_TAB=$tab; done

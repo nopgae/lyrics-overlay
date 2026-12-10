@@ -84,6 +84,7 @@ struct NotchLyricView: View {
     static let lineHeight: CGFloat = 30
 
     private var text: String {
+        if model.isAdPlaying { return LyricsModel.adLabel }
         if let line = model.currentLine, !line.isEmpty { return line }
         guard let s = model.snapshot else { return "" }
         return s.artist.isEmpty ? "♪ \(s.title)" : "♪ \(s.title) — \(s.artist)"

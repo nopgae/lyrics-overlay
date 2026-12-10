@@ -53,6 +53,8 @@ final class LyricsModel {
     private(set) var isFetchingLyrics = false
     /// false when the lyrics' timestamps were estimated from plain text
     private(set) var lyricsAreSynced = true
+    /// A YouTube Music ad is playing; the song is held paused meanwhile.
+    private(set) var isAdPlaying = false
 
     // MARK: Preferences
 
@@ -119,6 +121,8 @@ final class LyricsModel {
 
     // MARK: Derived
 
+    static let adLabel = "Ad playing"
+
     var isPlaying: Bool { snapshot.map { !$0.isPaused } ?? false }
     var currentLine: String? { currentIndex.map { lyrics[$0].text } }
     var nextLine: String? {
@@ -129,6 +133,7 @@ final class LyricsModel {
     /// Text for the status item, or nil to show just the icon.
     var menuBarTitle: String? {
         guard showLyricsInMenuBar, let snapshot else { return nil }
+        if isAdPlaying { return Self.adLabel }
         // While the toggle shows the hidden icons the menu bar is crowded — icons beside
         // the notch end up behind it — so keep the status item down to the ♪ icon.
         if iconHidingEnabled && !iconsHidden { return nil }
@@ -256,6 +261,7 @@ final class LyricsModel {
             return
         }
         missCount = 0
+        isAdPlaying = new.isAd
         if new.isAd {
             // Hold the song where it was, so the ad never becomes a track (history, lyrics search, cache).
             if var s = snapshot, !s.isPaused {
@@ -524,6 +530,7 @@ final class LyricsModel {
         nowPlaying.onChange = nil
         observers.forEach(DistributedNotificationCenter.default().removeObserver)
         observers = []
+        isAdPlaying = ProcessInfo.processInfo.environment["LYRICS_AD"] == "1"
         self.snapshot = snapshot
         self.lyrics = lyrics
         lyricsStatus = status
