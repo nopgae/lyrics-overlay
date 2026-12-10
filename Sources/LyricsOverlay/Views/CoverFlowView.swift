@@ -166,9 +166,10 @@ struct CoverFlowView: View {
         return d < 0 ? -mag : mag
     }
 
-    static func position(_ offset: Int) -> String {
+    /// `playing` false: the centre cover is the last track played (e.g. restored after a relaunch).
+    static func position(_ offset: Int, playing: Bool = true) -> String {
         switch offset {
-        case 0: "Now Playing"
+        case 0: playing ? "Now Playing" : "Last Played"
         case 1: "Up Next"
         case let n where n > 1: "In \(n) songs"
         default: "\(-offset) ago"
@@ -182,7 +183,7 @@ struct CoverFlowView: View {
             VStack(spacing: 4) {
                 Text(t.title).font(.system(size: 20, weight: .bold)).lineLimit(1)
                 Text(t.artist).font(.system(size: 15)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
-                Text(Self.position(selected - model.flowCurrentIndex))
+                Text(Self.position(selected - model.flowCurrentIndex, playing: model.snapshot != nil))
                     .font(.caption).foregroundStyle(.white.opacity(0.45))
                 nowPlayingButton  // always laid out, so the caption keeps its height
                     .opacity(selected == model.flowCurrentIndex ? 0 : 1)

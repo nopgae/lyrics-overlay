@@ -59,6 +59,7 @@ final class CoverFlowLayoutTests: XCTestCase {
         XCTAssertEqual(CoverFlowView.position(1), "Up Next")
         XCTAssertEqual(CoverFlowView.position(4), "In 4 songs")
         XCTAssertEqual(CoverFlowView.position(-2), "2 ago")
+        XCTAssertEqual(CoverFlowView.position(0, playing: false), "Last Played")  // restored history, nothing playing
     }
 }
 
@@ -428,6 +429,18 @@ final class AdTransitionTests: XCTestCase {
         try await play(song("Song B", at: 0)) { model.snapshot?.title == "Song B" }
         XCTAssertFalse(model.isAdPlaying)
         XCTAssertEqual(model.recentTracks.map(\.title), ["Song A", "Song B"])
+    }
+
+    func testAdEndsWhenThePlayerGoesAway() async throws {
+        try await play(song("Song A", at: 10)) { model.snapshot?.title == "Song A" }
+        try await play(ad) { model.isAdPlaying }
+        source.current = nil
+        for _ in 0..<3 {  // three missed polls drop the track
+            model.requestPoll()
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertNil(model.snapshot)
+        XCTAssertFalse(model.isAdPlaying, "the karaoke panel and notch would say 'Ad playing' forever")
     }
 
     func testAdBeforeAnySong() async throws {

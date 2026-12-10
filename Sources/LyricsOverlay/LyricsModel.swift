@@ -170,7 +170,7 @@ final class LyricsModel {
 
     /// Where the Cover Flow history and its covers are kept between launches.
     private let historyDirectory: URL?
-    static let defaultHistoryDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+    nonisolated static let defaultHistoryDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
         .appendingPathComponent("com.nopgae.lyrics-overlay/history", isDirectory: true)
 
     /// Tests pass their own sources, an offline fetcher and no (or a temporary) history folder.
@@ -264,6 +264,8 @@ final class LyricsModel {
         guard let new else {
             // Tolerate two missed polls so AppleScript/browser hiccups don't drop lyrics.
             missCount += 1
+            // The player went away (e.g. its tab closed) mid-ad: nothing is playing, let alone an ad.
+            if missCount >= 3 { isAdPlaying = false }
             if missCount >= 3, snapshot != nil {
                 snapshot = nil
                 currentIndex = nil
