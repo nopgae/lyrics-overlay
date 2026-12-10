@@ -5,7 +5,7 @@
 ## 아침 병합 판단표 (nightly-1211 → main)
 
 브랜치는 통째로 병합하는 게 맞다(커밋끼리 서로 기대고 있음). 위험이 '중' 이상이거나 확인이 '필요'인 줄만 보면 된다.
-전체 검증: `swift test` 58개 통과(2개는 LIVE라 건너뜀), 경고 0, 스냅샷 13장 확인.
+전체 검증: `swift test` 59개 통과(2개는 LIVE라 건너뜀), 경고 0(debug·release), 스냅샷 13장 확인. 릴리스 바이너리에 데모·스냅샷 코드 없음(strings로 확인).
 
 | 커밋 | 바뀐 동작 (사용자가 느끼는 것) | 위험 | 사용자 확인 | 병합 |
 |---|---|---|---|---|
@@ -23,17 +23,19 @@
 | 49877f8 | 없음(문서) | 없음 | 불필요 | 권장 |
 | 148f558 | 실제 YTM 페이지와 대조해 고침: **대기열에 숨은 뮤직비디오판이 섞여 중복되던 것 제거**(더블클릭 시 영상판 재생 방지), **대기열 커버 1/49 → 49/49** | 낮음: 브라우저 AppleScript 경로에서 항목 data가 안 보이면 예전처럼 동작 | 있으면 좋음: YTM 재생 중 Cover Flow 오른쪽 커버가 다 뜨는지 | 권장 |
 
+| 2eab0c4 | 전체 교차 점검 수정: 광고 중 플레이어가 사라지면 "Ad playing"이 계속 남던 것 해제, 재시작 후 아무것도 안 들을 때 복원된 곡 캡션 "Now Playing" → "Last Played", 릴리스 빌드 경고 1개 제거 | 낮음 | 불필요 | 권장 |
+
 **결론:** Music.app으로 한 곡만 확인하고 문제없으면 통째로 병합 권장. Music에서 이상하면 75a0bff만 `git revert` 후 병합.
 
 ## 지금 상태
 - `main`: 1.0.0 이후 Cover Flow·YouTube Music 연동까지 병합됨(3450ad0).
-- `nightly-1211`: 리뷰 수정, 테스트 58개, 1.1.0 릴리스 준비 초안. 로컬 브랜치만, push 안 함.
+- `nightly-1211`: 리뷰 수정, 테스트 59개, 1.1.0 릴리스 준비 초안. 로컬 브랜치만, push 안 함.
 - 1.1.0은 아직 태그·릴리스 안 함. Info.plist는 1.1.0 (build 2).
 
 ## 검증하는 법
 | 무엇을 | 명령 | 비고 |
 |---|---|---|
-| 전체 테스트 | `swift test` | 58개. `LIVE=1`이면 LRCLIB·iTunes 실제 호출 포함 |
+| 전체 테스트 | `swift test` | 59개. `LIVE=1`이면 LRCLIB·iTunes 실제 호출 포함 |
 | YouTube Music 페이지 스크립트 | `swift test --filter YouTubeMusicScriptTests` | node 필요. Swift 소스의 JS 문자열을 가짜 DOM에서 실행 |
 | AppleScript 문법 | `swift test --filter AppleScriptCompileTests` | 설치된 플레이어·브라우저 사전으로 컴파일만(이벤트 안 보냄) |
 | 화면 | `scripts/snapshot.sh OUT` | 데모 데이터로 13장(광고 상태 karaoke_ad·notch_ad 포함). 화면 기록 권한 필요 |
