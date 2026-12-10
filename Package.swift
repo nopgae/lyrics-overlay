@@ -20,5 +20,7 @@ let package = Package(
         ),
         .executableTarget(name: "LyricsOverlay", dependencies: ["LyricsCore"], path: "Sources/LyricsOverlay"),
         .testTarget(name: "LyricsCoreTests", dependencies: ["LyricsCore"], path: "Tests/LyricsCoreTests"),
+        // App-side pure helpers (YT Music parsing, Cover Flow layout); @testable import of the executable.
+        .testTarget(name: "LyricsOverlayTests", dependencies: ["LyricsOverlay"], path: "Tests/LyricsOverlayTests"),
     ]
 )

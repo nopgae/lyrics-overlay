@@ -9,6 +9,31 @@ final class LRCParserTests: XCTestCase {
     }
 }
 
+final class LRCParserEdgeTests: XCTestCase {
+    func testWindowsLineEndingsAndMillisecondPrecision() {
+        let lines = LRCParser.parse("[00:01.123]One\r\n[00:02.5]Two\r\n")
+        XCTAssertEqual(lines.map(\.text), ["One", "Two"])
+        XCTAssertEqual(lines[0].time, 1.123, accuracy: 0.0001)
+        XCTAssertEqual(lines[1].time, 2.5, accuracy: 0.0001)
+    }
+
+    func testKeepsEmptyLinesAsGaps() {
+        // An empty timed line ends the previous line (an instrumental break)
+        let lines = LRCParser.parse("[00:01.00]Sing\n[00:04.00]\n[00:09.00]Again")
+        XCTAssertEqual(lines.map(\.text), ["Sing", "", "Again"])
+    }
+
+    func testLongTracksAndUntimedText() {
+        let lines = LRCParser.parse("Untimed header\n[10:00.00]Ten minutes in\n[123:04.00]Two hours in")
+        XCTAssertEqual(lines.map(\.time), [600, 7384])
+    }
+
+    func testEmptyInput() {
+        XCTAssertTrue(LRCParser.parse("").isEmpty)
+        XCTAssertTrue(LRCParser.parse("[ar:Only tags]\n[ti:Nothing timed]").isEmpty)
+    }
+}
+
 final class LRCFileTests: XCTestCase {
     func testLoadsCP949KoreanFile() throws {
         let cp949 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
@@ -77,6 +102,18 @@ final class TitleCleanerTests: XCTestCase {
         XCTAssertEqual(TitleCleaner.title("Normal Song"), "Normal Song")
         XCTAssertEqual(TitleCleaner.title("(Official Video)"), "(Official Video)")
         XCTAssertEqual(TitleCleaner.artist("NewJeans - Topic"), "NewJeans")
+    }
+
+    func testMoreYouTubeNoise() {
+        XCTAssertEqual(TitleCleaner.title("Song (Lyrics)"), "Song")
+        XCTAssertEqual(TitleCleaner.title("Song (Lyric Video)"), "Song")
+        XCTAssertEqual(TitleCleaner.title("Song [MV]"), "Song")
+        XCTAssertEqual(TitleCleaner.title("Song (Remastered 2011)"), "Song")
+        XCTAssertEqual(TitleCleaner.title("Song ft. Someone"), "Song")
+        XCTAssertEqual(TitleCleaner.title("Song (Official Audio) [4K]"), "Song")
+        // Remix and live versions are different recordings: kept
+        XCTAssertEqual(TitleCleaner.title("My Humps (JBroadway Remix)"), "My Humps (JBroadway Remix)")
+        XCTAssertEqual(TitleCleaner.artist("IU"), "IU")
     }
 }
 

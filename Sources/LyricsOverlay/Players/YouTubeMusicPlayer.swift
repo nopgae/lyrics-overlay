@@ -32,7 +32,7 @@ final class YouTubeMusicPlayer: MusicSource {
 
     /// Song position and length. YT Music plays gaplessly into one <video>, so its currentTime keeps
     /// counting across songs; the player API (or, failing that, the bar's "1:23 / 3:45") is per song.
-    private static let timeJS = """
+    static let timeJS = """
     function ytTime(v){var p=document.getElementById('movie_player');\
     if(p&&typeof p.getCurrentTime==='function'&&p.getDuration()>0)return {cur:p.getCurrentTime(),dur:p.getDuration(),api:p};\
     var i=document.querySelector('.time-info.ytmusic-player-bar');var s=i?i.textContent.split('/'):[];\
@@ -42,7 +42,7 @@ final class YouTubeMusicPlayer: MusicSource {
     """
 
     // mediaSession metadata is what YT Music shows in Control Center; DOM is the fallback.
-    private static let stateJS = """
+    static let stateJS = """
     (function(){\(timeJS)var v=document.querySelector('video');if(!v)return '';\
     var m=navigator.mediaSession&&navigator.mediaSession.metadata;\
     var t=document.querySelector('.title.ytmusic-player-bar');\
@@ -56,7 +56,7 @@ final class YouTubeMusicPlayer: MusicSource {
 
     /// The queue entries after the playing one (the queue panel exists even while closed).
     /// shortcut: capped at 100 (radio/automix queues grow without end); raise if longer queues matter.
-    private static let queueJS = """
+    static let queueJS = """
     (function(){var q=[].slice.call(document.querySelectorAll('ytmusic-player-queue-item'));\
     var cur=q.findIndex(function(e){var s=e.getAttribute('play-button-state');\
     return e.hasAttribute('selected')||s==='playing'||s==='paused';});\
@@ -86,16 +86,16 @@ final class YouTubeMusicPlayer: MusicSource {
     }
 
     // The player page's side panel tabs are Up next, Lyrics, Related; Lyrics is disabled when there are none.
-    private static let openLyricsJS = """
+    static let openLyricsJS = """
     (function(){var t=document.querySelectorAll('ytmusic-player-page tp-yt-paper-tab')[1];\
     if(!t||t.hasAttribute('disabled')||t.getAttribute('aria-disabled')==='true')return 'none';\
     if(t.getAttribute('aria-selected')==='true')return 'open';t.click();return 'opened';})()
     """
-    private static let readLyricsJS = """
+    static let readLyricsJS = """
     (function(){var d=document.querySelector('ytmusic-description-shelf-renderer .description');\
     return d?d.textContent:'';})()
     """
-    private static let closeLyricsJS = """
+    static let closeLyricsJS = """
     (function(){var t=document.querySelectorAll('ytmusic-player-page tp-yt-paper-tab')[0];if(t)t.click();return '';})()
     """
 
@@ -121,15 +121,18 @@ final class YouTubeMusicPlayer: MusicSource {
 
     /// Plays the queue entry with this title (the queue keeps songs already played, too).
     func play(_ track: RecentTrack) async {
-        let js = """
-        (function(){var want=\(jsLiteral(track.title)),by=\(jsLiteral(track.artist));\
+        await control(Self.playJS(title: track.title, artist: track.artist))
+    }
+
+    static func playJS(title: String, artist: String) -> String {
+        """
+        (function(){var want=\(jsLiteral(title)),by=\(jsLiteral(artist));\
         var q=[].slice.call(document.querySelectorAll('ytmusic-player-queue-item'));\
         function x(e,s){var n=e.querySelector(s);return n?n.textContent.trim():'';}\
         var e=q.find(function(e){return x(e,'.song-title')===want&&(!by||x(e,'.byline').indexOf(by)>=0);})\
         ||q.find(function(e){return x(e,'.song-title')===want;});if(!e)return '';\
         var b=e.querySelector('ytmusic-play-button-renderer')||e;b.click();return 'ok';})()
         """
-        _ = await control(js)
     }
 
     /// "3:45" or "1:02:03" → seconds; 0 when unknown.
