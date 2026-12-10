@@ -519,7 +519,11 @@ final class LyricsModel {
     #if DEBUG
     func debugSet(snapshot: PlaybackSnapshot, lyrics: [LyricLine], status: String,
                   artworkColor: NSColor? = nil, palette: [NSColor] = []) {
+        // Stop everything that polls, or a real player replaces the demo mid-screenshot.
         pollLoop?.cancel()
+        nowPlaying.onChange = nil
+        observers.forEach(DistributedNotificationCenter.default().removeObserver)
+        observers = []
         self.snapshot = snapshot
         self.lyrics = lyrics
         lyricsStatus = status
