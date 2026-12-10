@@ -41,15 +41,23 @@ final class YouTubeMusicPlayer: MusicSource {
     return {cur:v.currentTime,dur:v.duration||0};}
     """
 
-    // mediaSession metadata is what YT Music shows in Control Center; DOM is the fallback.
+    /// The playing song's title: mediaSession metadata is what YT Music shows in Control Center; DOM is the fallback.
+    static let titleJS = """
+    function ytTitle(){var m=navigator.mediaSession&&navigator.mediaSession.metadata;\
+    var t=document.querySelector('.title.ytmusic-player-bar');return (m&&m.title)||(t?t.textContent.trim():'');}
+    """
+
+    /// Unverified against the live page: the YouTube player marks itself `.ad-showing` during ads.
+    static let adSelector = "#movie_player.ad-showing,.html5-video-player.ad-showing"
+
     static let stateJS = """
-    (function(){\(timeJS)var v=document.querySelector('video');if(!v)return '';\
+    (function(){\(timeJS)\(titleJS)var v=document.querySelector('video');if(!v)return '';\
+    if(document.querySelector('\(adSelector)'))return JSON.stringify({ad:true});\
     var m=navigator.mediaSession&&navigator.mediaSession.metadata;\
-    var t=document.querySelector('.title.ytmusic-player-bar');\
     var a=document.querySelector('.byline.ytmusic-player-bar a');\
     var art='';if(m&&m.artwork&&m.artwork.length){art=m.artwork[m.artwork.length-1].src;}\
     var tm=ytTime(v);\
-    return JSON.stringify({title:(m&&m.title)||(t?t.textContent.trim():''),\
+    return JSON.stringify({title:ytTitle(),\
     artist:(m&&m.artist)||(a?a.textContent.trim():''),album:(m&&m.album)||'',artwork:art,\
     currentTime:tm.cur,duration:tm.dur,paused:v.paused});})()
     """
@@ -86,37 +94,71 @@ final class YouTubeMusicPlayer: MusicSource {
     }
 
     // The player page's side panel tabs are Up next, Lyrics, Related; Lyrics is disabled when there are none.
+    /// "none", "open" (already showing), or "opened:<tab that was showing>".
     static let openLyricsJS = """
-    (function(){var t=document.querySelectorAll('ytmusic-player-page tp-yt-paper-tab')[1];\
+    (function(){var ts=document.querySelectorAll('ytmusic-player-page tp-yt-paper-tab');var t=ts[1];\
     if(!t||t.hasAttribute('disabled')||t.getAttribute('aria-disabled')==='true')return 'none';\
-    if(t.getAttribute('aria-selected')==='true')return 'open';t.click();return 'opened';})()
+    if(t.getAttribute('aria-selected')==='true')return 'open';\
+    var was=0;for(var i=0;i<ts.length;i++){if(ts[i].getAttribute('aria-selected')==='true')was=i;}\
+    t.click();return 'opened:'+was;})()
     """
+    /// The tab's text with the title playing at the same moment, so a song change mid-read is caught.
     static let readLyricsJS = """
-    (function(){var d=document.querySelector('ytmusic-description-shelf-renderer .description');\
-    return d?d.textContent:'';})()
+    (function(){\(titleJS)var d=document.querySelector('ytmusic-description-shelf-renderer .description');\
+    return JSON.stringify({title:ytTitle(),text:d?d.textContent:''});})()
     """
-    static let closeLyricsJS = """
-    (function(){var t=document.querySelectorAll('ytmusic-player-page tp-yt-paper-tab')[0];if(t)t.click();return '';})()
-    """
+    static func closeLyricsJS(tab: Int) -> String {
+        "(function(){var t=document.querySelectorAll('ytmusic-player-page tp-yt-paper-tab')[\(tab)];if(t)t.click();return '';})()"
+    }
 
-    /// The page's own (unsynced) lyrics, read from its Lyrics tab; the tab is switched back afterwards.
-    /// The tab keeps the last song's text until the new one loads, so text equal to that is waited out.
+    struct PageLyrics: Decodable, Equatable {
+        var title: String
+        var text: String
+    }
+
+    enum PageLyricsStep: Equatable {
+        case accept(String)
+        case wait
+        /// Another song is playing now: whatever the tab shows isn't the requested song's.
+        case songChanged
+    }
+
+    /// What one read of the Lyrics tab means for the song titled `title`.
+    static func judge(_ read: PageLyrics?, title: String, stale: String, freshlyOpened: Bool) -> PageLyricsStep {
+        guard let read else { return .wait }
+        if read.title != title { return .songChanged }
+        // A tab we just opened shows the previous song's text until the new one loads; an open tab updates by itself.
+        if read.text.isEmpty || (freshlyOpened && read.text == stale) { return .wait }
+        return .accept(read.text)
+    }
+
+    /// The page's own (unsynced) lyrics for the song titled `title`, read from its Lyrics tab; the tab
+    /// that was showing is switched back afterwards. nil if the song changes while the tab loads.
     /// shortcut: a song re-read right after its own lyrics (Refresh) times out as "none".
-    func pageLyrics() async -> [String]? {
+    func pageLyrics(title: String) async -> [String]? {
         guard let b = browsers.first(where: { $0.name == lastBrowser }) else { return nil }
-        let stale = await runJS(Self.readLyricsJS, in: b) ?? ""
+        let stale = await readPageLyrics(b)?.text ?? ""
         guard let state = await runJS(Self.openLyricsJS, in: b), state != "none", !state.isEmpty else { return nil }
+        let previousTab = state.hasPrefix("opened:") ? Int(state.dropFirst("opened:".count)) : nil
         var text = ""
-        for _ in 0..<4 where text.isEmpty {
+        reading: for _ in 0..<4 {
             try? await Task.sleep(for: .seconds(1.5))
-            text = await runJS(Self.readLyricsJS, in: b) ?? ""
-            if state == "opened", text == stale { text = "" }  // an open tab updates by itself
+            switch Self.judge(await readPageLyrics(b), title: title, stale: stale, freshlyOpened: previousTab != nil) {
+            case .accept(let t): text = t; break reading
+            case .wait: continue
+            case .songChanged: break reading
+            }
         }
-        if state == "opened" { _ = await runJS(Self.closeLyricsJS, in: b) }
+        if let previousTab { _ = await runJS(Self.closeLyricsJS(tab: previousTab), in: b) }
         let lines = text.components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
         return lines.isEmpty ? nil : lines
+    }
+
+    private func readPageLyrics(_ b: Browser) async -> PageLyrics? {
+        guard let raw = await runJS(Self.readLyricsJS, in: b) else { return nil }
+        return try? JSONDecoder().decode(PageLyrics.self, from: Data(raw.utf8))
     }
 
     /// Plays the queue entry with this title (the queue keeps songs already played, too).
@@ -146,13 +188,14 @@ final class YouTubeMusicPlayer: MusicSource {
     }
 
     private struct State: Decodable {
-        var title: String
-        var artist: String
-        var album: String
-        var artwork: String
-        var currentTime: Double
-        var duration: Double
-        var paused: Bool
+        var ad: Bool?
+        var title: String?
+        var artist: String?
+        var album: String?
+        var artwork: String?
+        var currentTime: Double?
+        var duration: Double?
+        var paused: Bool?
     }
 
     func snapshot() async -> PlaybackSnapshot? {
@@ -179,18 +222,22 @@ final class YouTubeMusicPlayer: MusicSource {
         guard isRunning(b.bundleID) else { return nil }
         let start = Date()
         guard let raw = await runJS(Self.stateJS, in: b), !raw.isEmpty,
-              let state = try? JSONDecoder().decode(State.self, from: Data(raw.utf8)),
-              !state.title.isEmpty else { return nil }
+              let state = try? JSONDecoder().decode(State.self, from: Data(raw.utf8)) else { return nil }
+        if state.ad == true {
+            return PlaybackSnapshot(source: id, title: "", artist: "", album: "", position: 0, duration: 0,
+                                    isPaused: false, fetchedAt: start, isAd: true)
+        }
+        guard let title = state.title, !title.isEmpty else { return nil }
         return PlaybackSnapshot(
             source: id,
-            title: state.title,
-            artist: state.artist,
-            album: state.album,
-            position: state.currentTime,
-            duration: state.duration,
-            isPaused: state.paused,
+            title: title,
+            artist: state.artist ?? "",
+            album: state.album ?? "",
+            position: state.currentTime ?? 0,
+            duration: state.duration ?? 0,
+            isPaused: state.paused ?? false,
             fetchedAt: start.addingTimeInterval(Date().timeIntervalSince(start) / 2),
-            artworkURL: URL(string: state.artwork)
+            artworkURL: (state.artwork?.isEmpty == false) ? URL(string: state.artwork!) : nil
         )
     }
 

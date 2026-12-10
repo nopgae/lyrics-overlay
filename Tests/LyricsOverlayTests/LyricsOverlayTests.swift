@@ -20,6 +20,21 @@ final class YouTubeMusicParsingTests: XCTestCase {
 }
 
 @MainActor
+final class PageLyricsJudgeTests: XCTestCase {
+    typealias P = YouTubeMusicPlayer.PageLyrics
+
+    func testJudge() {
+        let judge = YouTubeMusicPlayer.judge
+        XCTAssertEqual(judge(nil, "A", "", true), .wait)                                     // script failed
+        XCTAssertEqual(judge(P(title: "A", text: ""), "A", "", true), .wait)                 // still loading
+        XCTAssertEqual(judge(P(title: "A", text: "old"), "A", "old", true), .wait)           // previous song's text
+        XCTAssertEqual(judge(P(title: "A", text: "old"), "A", "old", false), .accept("old")) // tab was already open
+        XCTAssertEqual(judge(P(title: "A", text: "new"), "A", "old", true), .accept("new"))
+        XCTAssertEqual(judge(P(title: "B", text: "new"), "A", "old", true), .songChanged)
+    }
+}
+
+@MainActor
 final class CoverFlowLayoutTests: XCTestCase {
     func testSpreadIsSymmetricAndTightensPastNeighbours() {
         let side: CGFloat = 100
@@ -128,17 +143,57 @@ final class YouTubeMusicScriptTests: XCTestCase {
     }
 
     func testLyricsTabStates() throws {
-        let tabs = "var t=[el('Up next',{'aria-selected':'true'}),el('Lyrics',%@)];page({'ytmusic-player-page tp-yt-paper-tab':t});"
+        let tabs = "var t=[el('Up next',{'aria-selected':'true'}),el('Lyrics',%@),el('Related',{})];page({'ytmusic-player-page tp-yt-paper-tab':t});"
         func run(_ attrs: String) throws -> String {
             try node(String(format: tabs, attrs) + "var r=\(YouTubeMusicPlayer.openLyricsJS);console.log(r+' '+t[1].clicked);")
         }
-        XCTAssertEqual(try run("{'aria-selected':'false'}"), "opened 1")
+        XCTAssertEqual(try run("{'aria-selected':'false'}"), "opened:0 1")
         XCTAssertEqual(try run("{'aria-selected':'true'}"), "open 0")
         XCTAssertEqual(try run("{'disabled':''}"), "none 0")
         XCTAssertEqual(try node("page({});console.log(\(YouTubeMusicPlayer.openLyricsJS));"), "none")
-        XCTAssertEqual(try node(String(format: tabs, "{}") + "\(YouTubeMusicPlayer.closeLyricsJS);console.log(t[0].clicked);"), "1")
-        XCTAssertEqual(try node("page({'ytmusic-description-shelf-renderer .description':el('la\\nla')});console.log(\(YouTubeMusicPlayer.readLyricsJS));"),
-                       "la\nla")
+    }
+
+    func testLyricsTabRestoresTheTabThatWasShowing() throws {
+        // The user was on Related: opening Lyrics reports tab 2, and closing goes back to it, not to Up next.
+        let out = try node("""
+        var t=[el('Up next',{}),el('Lyrics',{}),el('Related',{'aria-selected':'true'})];page({'ytmusic-player-page tp-yt-paper-tab':t});
+        var r=\(YouTubeMusicPlayer.openLyricsJS);\(YouTubeMusicPlayer.closeLyricsJS(tab: 2));
+        console.log(r,t[0].clicked,t[1].clicked,t[2].clicked);
+        """)
+        XCTAssertEqual(out, "opened:2 0 1 1")
+    }
+
+    func testReadingLyricsCatchesASongChangeMidway() throws {
+        // Two reads with the song changing in between, as happens while the tab is polled for up to 6 s.
+        let out = try node("""
+        navigator.mediaSession={metadata:{title:'Song A'}};
+        var d=el('A line 1\\nA line 2');page({'ytmusic-description-shelf-renderer .description':d});
+        console.log(\(YouTubeMusicPlayer.readLyricsJS));
+        navigator.mediaSession.metadata={title:'Song B'};d.textContent='B line 1';
+        console.log(\(YouTubeMusicPlayer.readLyricsJS));
+        """)
+        let reads = try out.split(separator: "\n").map {
+            try JSONDecoder().decode(YouTubeMusicPlayer.PageLyrics.self, from: Data($0.utf8))
+        }
+        XCTAssertEqual(reads.map(\.title), ["Song A", "Song B"])
+        XCTAssertEqual(YouTubeMusicPlayer.judge(reads[0], title: "Song A", stale: "", freshlyOpened: true), .accept("A line 1\nA line 2"))
+        // B's lyrics must not be stored under A
+        XCTAssertEqual(YouTubeMusicPlayer.judge(reads[1], title: "Song A", stale: "", freshlyOpened: true), .songChanged)
+    }
+
+    func testReadTitleFallsBackToThePlayerBar() throws {
+        let out = try node("page({'.title.ytmusic-player-bar':el(' Bar Title ')});console.log(\(YouTubeMusicPlayer.readLyricsJS));")
+        XCTAssertEqual(try JSONDecoder().decode(YouTubeMusicPlayer.PageLyrics.self, from: Data(out.utf8)),
+                       YouTubeMusicPlayer.PageLyrics(title: "Bar Title", text: ""))
+    }
+
+    func testStateReportsAdsInsteadOfTheAdAsASong() throws {
+        let out = try node("""
+        navigator.mediaSession={metadata:{title:'Some ad'}};
+        page({'video':{currentTime:3,duration:15,paused:false},'\(YouTubeMusicPlayer.adSelector)':el('')});
+        console.log(\(YouTubeMusicPlayer.stateJS));
+        """)
+        XCTAssertEqual(out, "{\"ad\":true}")
     }
 
     func testPlayClicksTheMatchingQueueEntry() throws {

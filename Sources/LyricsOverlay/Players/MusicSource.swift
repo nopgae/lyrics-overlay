@@ -49,6 +49,8 @@ struct PlaybackSnapshot: Equatable {
     var artworkURL: URL?
     /// Name of the app actually playing, when the source covers several (system Now Playing).
     var appName: String? = nil
+    /// An ad is playing (YouTube Music): keep the song that was playing, frozen.
+    var isAd = false
 
     var playerName: String { appName ?? source.displayName }
 

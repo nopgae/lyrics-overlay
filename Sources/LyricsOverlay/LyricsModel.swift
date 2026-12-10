@@ -237,7 +237,8 @@ final class LyricsModel {
         var paused: PlaybackSnapshot?
         for source in sources where source.id != .localFile {
             guard let s = await source.snapshot() else { continue }
-            if !s.isPaused { return s }
+            // During a YT Music ad the system Now Playing reports the ad: don't fall through to it.
+            if !s.isPaused || s.isAd { return s }
             paused = paused ?? s
         }
         return paused
@@ -255,6 +256,17 @@ final class LyricsModel {
             return
         }
         missCount = 0
+        if new.isAd {
+            // Hold the song where it was, so the ad never becomes a track (history, lyrics search, cache).
+            if var s = snapshot, !s.isPaused {
+                s.position += Date().timeIntervalSince(s.fetchedAt)
+                s.fetchedAt = Date()
+                s.isPaused = true
+                snapshot = s
+                restartLineTimer()
+            }
+            return
+        }
         let trackChanged = new.trackKey != snapshot?.trackKey
         let artworkChanged = new.artworkURL != snapshot?.artworkURL
         snapshot = new
@@ -368,7 +380,7 @@ final class LyricsModel {
             var result = await fetcher.search(query)
             // Nothing in the lyrics databases: YouTube Music's own lyrics tab, unsynced.
             if result == nil, lastQuery == query, snapshot?.source == .youtubeMusic, let yt = youTubeMusic,
-               let lines = await yt.pageLyrics(), lastQuery == query {
+               let lines = await yt.pageLyrics(title: query.title), lastQuery == query {
                 let r = LyricsResult(lines: LyricsFetcher.estimateTiming(lines, duration: query.duration),
                                      source: "YouTube Music", synced: false)
                 await fetcher.store(query, r)
