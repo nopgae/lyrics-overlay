@@ -5,7 +5,7 @@ import AppKit
 final class YouTubeMusicPlayer: MusicSource {
     let id = SourceID.youtubeMusic
 
-    private struct Browser {
+    struct Browser {
         var name: String
         var bundleID: String
         var chromium = true
@@ -16,7 +16,7 @@ final class YouTubeMusicPlayer: MusicSource {
         }
     }
 
-    private let browsers = [
+    static let browsers = [
         Browser(name: "Safari", bundleID: "com.apple.Safari", chromium: false),
         Browser(name: "Google Chrome", bundleID: "com.google.Chrome"),
         Browser(name: "Brave Browser", bundleID: "com.brave.Browser"),
@@ -84,7 +84,7 @@ final class YouTubeMusicPlayer: MusicSource {
 
     /// The tracks queued after the current one, with cover URLs scaled up to 544 px.
     func upcoming() async -> [(track: RecentTrack, artworkURL: URL?)] {
-        guard let b = browsers.first(where: { $0.name == lastBrowser }),
+        guard let b = Self.browsers.first(where: { $0.name == lastBrowser }),
               let raw = await runJS(Self.queueJS, in: b, cache: true),
               let items = try? JSONDecoder().decode([QueueItem].self, from: Data(raw.utf8)) else { return [] }
         return items.filter { !$0.title.isEmpty }.map { i in
@@ -136,7 +136,7 @@ final class YouTubeMusicPlayer: MusicSource {
     /// that was showing is switched back afterwards. nil if the song changes while the tab loads.
     /// shortcut: a song re-read right after its own lyrics (Refresh) times out as "none".
     func pageLyrics(title: String) async -> [String]? {
-        guard let b = browsers.first(where: { $0.name == lastBrowser }) else { return nil }
+        guard let b = Self.browsers.first(where: { $0.name == lastBrowser }) else { return nil }
         let stale = await readPageLyrics(b)?.text ?? ""
         guard let state = await runJS(Self.openLyricsJS, in: b), state != "none", !state.isEmpty else { return nil }
         let previousTab = state.hasPrefix("opened:") ? Int(state.dropFirst("opened:".count)) : nil
@@ -200,13 +200,13 @@ final class YouTubeMusicPlayer: MusicSource {
 
     func snapshot() async -> PlaybackSnapshot? {
         // Fast path: the browser that was playing last time
-        if let last = lastBrowser, let b = browsers.first(where: { $0.name == last }),
+        if let last = lastBrowser, let b = Self.browsers.first(where: { $0.name == last }),
            let s = await query(b), !s.isPaused {
             return s
         }
         // Full scan — a playing tab wins over a paused one
         var pausedHit: (String, PlaybackSnapshot)?
-        for b in browsers {
+        for b in Self.browsers {
             guard let s = await query(b) else { continue }
             if !s.isPaused {
                 lastBrowser = b.name
@@ -243,7 +243,11 @@ final class YouTubeMusicPlayer: MusicSource {
 
     /// Runs `js` in the first music.youtube.com tab of `b` and returns its string result.
     private func runJS(_ js: String, in b: Browser, cache: Bool = true) async -> String? {
-        let script = """
+        await AppleScriptRunner.shared.run(Self.script(js, in: b), cache: cache)?.stringValue
+    }
+
+    static func script(_ js: String, in b: Browser) -> String {
+        """
         if application \(appleScriptLiteral(b.name)) is not running then return ""
         tell application \(appleScriptLiteral(b.name))
             repeat with w in windows
@@ -256,12 +260,11 @@ final class YouTubeMusicPlayer: MusicSource {
         end tell
         return ""
         """
-        return await AppleScriptRunner.shared.run(script, cache: cache)?.stringValue
     }
 
     @discardableResult
     private func control(_ js: String) async -> String? {
-        guard let b = browsers.first(where: { $0.name == lastBrowser }) else { return nil }
+        guard let b = Self.browsers.first(where: { $0.name == lastBrowser }) else { return nil }
         return await runJS(js, in: b, cache: false)
     }
 

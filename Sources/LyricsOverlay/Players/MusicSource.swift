@@ -102,16 +102,7 @@ class ScriptablePlayer: MusicSource {
         // Checked in Swift first: scripting a closed app would launch it.
         guard isRunning(bundleID) else { return nil }
         let start = Date()
-        let script = """
-        if application id \(appleScriptLiteral(bundleID)) is not running then return {}
-        \(tell)
-            set st to player state
-            if st is not playing and st is not paused then return {}
-            set t to current track
-            return {st as string, name of t, artist of t, album of t, player position, duration of t, \(extraProperty)}
-        end tell
-        """
-        guard let d = await AppleScriptRunner.shared.run(script), d.numberOfItems >= 7 else { return nil }
+        guard let d = await AppleScriptRunner.shared.run(snapshotScript), d.numberOfItems >= 7 else { return nil }
         return PlaybackSnapshot(
             source: id,
             title: d.string(2),
@@ -123,6 +114,19 @@ class ScriptablePlayer: MusicSource {
             fetchedAt: start.addingTimeInterval(Date().timeIntervalSince(start) / 2),
             artworkURL: URL(string: d.string(7))
         )
+    }
+
+    /// (`st` would be shorter, but Music's dictionary claims it and the script then doesn't compile.)
+    var snapshotScript: String {
+        """
+        if application id \(appleScriptLiteral(bundleID)) is not running then return {}
+        \(tell)
+            set curState to player state
+            if curState is not playing and curState is not paused then return {}
+            set t to current track
+            return {curState as string, name of t, artist of t, album of t, player position, duration of t, \(extraProperty)}
+        end tell
+        """
     }
 
     func artwork(for snapshot: PlaybackSnapshot) async -> NSImage? {

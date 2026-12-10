@@ -186,20 +186,28 @@ final class NotchPanelController {
         // Act only on two readings in a row: a single odd one (♪ not laid out yet at
         // launch, a Space switch) otherwise flashes the panel for a check interval.
         defer { lastReading = hidden }
-        if hidden == lastReading, hidden != statusItemHidden {
-            statusItemHidden = hidden
+        if let settled = Self.settled(reading: hidden, previous: lastReading, current: statusItemHidden) {
+            statusItemHidden = settled
             log.info("Menu bar item hidden: \(hidden), frames: \(windows.map { NSStringFromRect($0.frame) }, privacy: .public)")
             update()
         }
     }
 
-    private func update() {
-        let show: Bool
-        switch model.notchMode {
-        case .off: show = false
-        case .auto: show = statusItemHidden && model.snapshot != nil
-        case .always: show = model.snapshot != nil
+    /// The new hidden state once two readings in a row agree on a change, else nil.
+    static func settled(reading: Bool, previous: Bool, current: Bool) -> Bool? {
+        reading == previous && reading != current ? reading : nil
+    }
+
+    static func shouldShow(mode: NotchMode, itemHidden: Bool, playing: Bool) -> Bool {
+        switch mode {
+        case .off: false
+        case .auto: itemHidden && playing
+        case .always: playing
         }
+    }
+
+    private func update() {
+        let show = Self.shouldShow(mode: model.notchMode, itemHidden: statusItemHidden, playing: model.snapshot != nil)
         guard show != visible else { return }
         visible = show
         if show {

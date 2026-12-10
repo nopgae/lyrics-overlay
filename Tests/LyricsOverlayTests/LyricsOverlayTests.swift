@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import LyricsOverlay
 
@@ -206,5 +207,106 @@ final class YouTubeMusicScriptTests: XCTestCase {
         XCTAssertEqual(try node(setup + "var r=\(js);console.log(r,other._c['ytmusic-play-button-renderer'].clicked,mine._c['ytmusic-play-button-renderer'].clicked);"),
                        "ok 0 1")
         XCTAssertEqual(try node(setup + "console.log(JSON.stringify(\(YouTubeMusicPlayer.playJS(title: "Missing", artist: ""))));"), "\"\"")
+    }
+}
+
+@MainActor
+final class NotchTests: XCTestCase {
+    func testShouldShow() {
+        let show = NotchPanelController.shouldShow
+        XCTAssertFalse(show(.off, true, true))
+        XCTAssertTrue(show(.auto, true, true))
+        XCTAssertFalse(show(.auto, false, true))   // ♪ visible in the menu bar
+        XCTAssertFalse(show(.auto, true, false))   // nothing playing
+        XCTAssertTrue(show(.always, false, true))
+        XCTAssertFalse(show(.always, false, false))
+    }
+
+    func testOneOddReadingDoesNotFlip() {
+        let settled = NotchPanelController.settled
+        XCTAssertNil(settled(true, false, false))   // first "hidden" reading: wait
+        XCTAssertEqual(settled(true, true, false), true)
+        XCTAssertNil(settled(true, true, true))     // already hidden
+        XCTAssertEqual(settled(false, false, true), false)
+    }
+}
+
+/// Compiles the AppleScript sent to each installed player against its real dictionary
+/// (compiling sends nothing to the app), the check that would have caught the Chromium
+/// `execute javascript` form that never compiled. Players that aren't installed are skipped.
+@MainActor
+final class AppleScriptCompileTests: XCTestCase {
+    private func compiles(_ source: String, _ app: String) {
+        var error: NSDictionary?
+        let ok = NSAppleScript(source: source)?.compileAndReturnError(&error) ?? false
+        XCTAssertTrue(ok, "\(app): \(String(describing: error))")
+    }
+
+    private func installed(_ bundleID: String) -> Bool {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) != nil
+    }
+
+    func testScriptablePlayers() throws {
+        let players: [ScriptablePlayer] = [AppleMusicPlayer(), SpotifyPlayer()].filter { installed($0.bundleID) }
+        if players.isEmpty { throw XCTSkip("neither Music nor Spotify installed") }
+        for p in players { compiles(p.snapshotScript, p.bundleID) }
+    }
+
+    func testYouTubeMusicBrowsers() throws {
+        let browsers = YouTubeMusicPlayer.browsers.filter { installed($0.bundleID) }
+        if browsers.isEmpty { throw XCTSkip("no supported browser installed") }
+        for b in browsers {
+            compiles(YouTubeMusicPlayer.script(YouTubeMusicPlayer.stateJS, in: b), b.name)
+            compiles(YouTubeMusicPlayer.script(YouTubeMusicPlayer.playJS(title: "a \"b\"", artist: ""), in: b), b.name)
+        }
+    }
+}
+
+/// Loads a generated silent WAV with a same-named .lrc next to it. Nothing is played.
+@MainActor
+final class LocalFilePlayerTests: XCTestCase {
+    func testLoadsFileAndSidecarLyrics() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let wav = dir.appendingPathComponent("My Song.wav")
+        let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 88_200)!
+        buffer.frameLength = 88_200  // 2 s of silence
+        try AVAudioFile(forWriting: wav, settings: format.settings).write(from: buffer)
+        try "[00:00.50]First\n[00:01.50]Second".write(to: dir.appendingPathComponent("My Song.lrc"), atomically: true, encoding: .utf8)
+
+        let player = LocalFilePlayer()
+        try await player.load(wav)
+        XCTAssertTrue(player.isLoaded)
+        XCTAssertEqual(player.sidecarLyrics?.map(\.text), ["First", "Second"])
+        let loaded = await player.snapshot()
+        let s = try XCTUnwrap(loaded)
+        XCTAssertEqual(s.title, "My Song")  // no tags: the file name
+        XCTAssertEqual(s.duration, 2, accuracy: 0.05)
+        XCTAssertTrue(s.isPaused)
+        await player.seek(to: 1.25)
+        let seeked = await player.snapshot()
+        XCTAssertEqual(seeked?.position ?? 0, 1.25, accuracy: 0.05)
+        player.eject()
+        let ejected = await player.snapshot()
+        XCTAssertNil(ejected)
+        XCTAssertNil(player.sidecarLyrics)
+    }
+
+    func testFileWithoutSidecar() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let wav = dir.appendingPathComponent("Plain.wav")
+        let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_410)!
+        buffer.frameLength = 4_410
+        try AVAudioFile(forWriting: wav, settings: format.settings).write(from: buffer)
+        let player = LocalFilePlayer()
+        try await player.load(wav)
+        XCTAssertNil(player.sidecarLyrics)  // the model then searches online
+        let s = await player.snapshot()
+        XCTAssertEqual(s?.title, "Plain")
     }
 }

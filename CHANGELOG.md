@@ -16,12 +16,15 @@
 - 같은 곡에서 커버가 늦게 바뀌어 들어와도 다시 읽는다(다음 곡에서 커버가 안 바뀌던 문제).
 
 ### 수정
+- Music.app을 읽지 못하던 문제: AppleScript 변수 이름 `st`가 Music 사전의 예약어와 겹쳐 스크립트가 컴파일되지 않았다(1.0.0부터).
+- YouTube Music 광고가 곡으로 기록·가사 검색되던 문제: 광고 중에는 지금 곡을 멈춘 상태로 유지(광고 감지 셀렉터는 실제 페이지에서 미검증).
+- YouTube Music 페이지 가사를 읽는 동안 곡이 바뀌면 다음 곡 가사가 이전 곡으로 저장될 수 있던 문제, 가사 탭을 읽은 뒤 원래 보던 탭(관련 항목 등)으로 돌려놓기.
 - Chrome·Brave·Edge·Arc 등 Chromium 브라우저의 YouTube Music을 읽지 못하던 문제(AppleScript `execute javascript` 문법 오류, 1.0.0부터).
 - YouTube Music이 곡을 끊김 없이 이어 재생할 때 재생 시간이 곡마다 0으로 돌아가지 않아 시간·가사 싱크가 틀어지고 가사 검색이 실패하던 문제.
 
 ### 개발
 - `scripts/build.sh`, `scripts/dmg.sh`에 `OUT_DIR` (실행 중인 앱을 덮어쓰지 않고 다른 폴더로 빌드).
-- 테스트 타깃 `LyricsOverlayTests`: 앱 코드 단위 테스트, YouTube Music 페이지 스크립트를 node + 가짜 페이지로 실행.
+- 테스트 타깃 `LyricsOverlayTests`: 앱 코드 단위 테스트, YouTube Music 페이지 스크립트를 node + 가짜 페이지로 실행, 설치된 플레이어·브라우저마다 AppleScript를 실제 사전으로 컴파일, 로컬 파일(무음 WAV + .lrc), 노치 표시 조건.
 
 ## 1.0.0 — 2026-11-13
 - Swift 앱 첫 릴리스: 메뉴바·노래방 패널·전체 가사 창·노치 가사, Music/Spotify/YouTube Music 웹/시스템 Now Playing/로컬 파일.
