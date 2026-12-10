@@ -103,6 +103,9 @@ public actor LyricsFetcher {
         return nil
     }
 
+    /// Saves lyrics found elsewhere (the YouTube Music page) so later searches return them.
+    public func store(_ q: TrackQuery, _ r: LyricsResult) { _ = remember(q, r) }
+
     private func remember(_ q: TrackQuery, _ r: LyricsResult) -> LyricsResult {
         cache[q.cacheKey] = r
         if let file = diskFile(q), let data = try? JSONEncoder().encode(r) {
@@ -117,7 +120,7 @@ public actor LyricsFetcher {
         return cacheDirectory.appendingPathComponent(hash + ".json")
     }
 
-    static func estimateTiming(_ plain: [String], duration: TimeInterval) -> [LyricLine] {
+    public static func estimateTiming(_ plain: [String], duration: TimeInterval) -> [LyricLine] {
         let step = duration > 0 ? duration / Double(plain.count + 1) : 3
         return plain.enumerated().map { LyricLine(time: (Double($0.offset) + 0.5) * step, text: $0.element) }
     }

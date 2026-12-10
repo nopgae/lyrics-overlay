@@ -5,6 +5,7 @@ import SwiftUI
 /// or a click on a side cover.
 ///
 /// Clicking the centre cover (or Return) opens its lyrics; flipping alone leaves them be.
+/// Double-clicking a cover plays it (YouTube Music only, from its queue).
 /// Horizontal (the full-window mode) adds reflections and a caption; vertical (the cover
 /// column beside the lyrics) puts older tracks above.
 struct CoverFlowView: View {
@@ -20,6 +21,8 @@ struct CoverFlowView: View {
     /// In window coordinates (top-left origin), so scrolls elsewhere in the window are left alone.
     @State private var frame: CGRect = .zero
     @FocusState private var focused: Bool
+    /// Snaps back to the playing (or opened) track after a few idle seconds.
+    @State private var idleReturn: Task<Void, Never>?
 
     var body: some View {
         let tracks = model.flowTracks
@@ -39,6 +42,8 @@ struct CoverFlowView: View {
                             .offset(x: vertical ? 0 : Self.spread(d, side: side),
                                     y: vertical ? Self.spread(d, side: side) : 0)
                             .zIndex(-abs(d))
+                            // Declared first so a double click isn't also taken as a single one.
+                            .onTapGesture(count: 2) { model.play(track) }
                             .onTapGesture {
                                 if i != selected { select(i) } else { onOpen(track) }
                             }
@@ -76,6 +81,9 @@ struct CoverFlowView: View {
             } else {
                 Color.black
             }
+        }
+        .overlay(alignment: .top) {
+            if vertical, selected != model.flowCurrentIndex { nowPlayingButton }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
         .animation(.spring(duration: 0.45), value: selected)
@@ -116,6 +124,19 @@ struct CoverFlowView: View {
         let tracks = model.flowTracks
         guard !tracks.isEmpty else { return }
         selected = max(0, min(tracks.count - 1, i))
+        idleReturn?.cancel()
+        idleReturn = Task {
+            try? await Task.sleep(for: .seconds(Self.idleSeconds))
+            if !Task.isCancelled, dragOffset == 0 { syncSelection() }
+        }
+    }
+
+    static let idleSeconds = 6.0
+
+    private func backToNowPlaying() {
+        idleReturn?.cancel()
+        model.browse(nil)
+        syncSelection()
     }
 
     private func syncSelection() {
@@ -154,12 +175,26 @@ struct CoverFlowView: View {
                 Text(t.artist).font(.system(size: 15)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
                 Text(Self.position(selected - model.flowCurrentIndex))
                     .font(.caption).foregroundStyle(.white.opacity(0.45))
+                nowPlayingButton  // always laid out, so the caption keeps its height
+                    .opacity(selected == model.flowCurrentIndex ? 0 : 1)
+                    .allowsHitTesting(selected != model.flowCurrentIndex)
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 40)
         } else {
             Text("Songs you play show up here").font(.title3).foregroundStyle(.white.opacity(0.6))
         }
+    }
+}
+
+extension CoverFlowView {
+    var nowPlayingButton: some View {
+        Button { backToNowPlaying() } label: {
+            Label("Now Playing", systemImage: "arrow.uturn.backward").font(.caption.weight(.semibold))
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .padding(.top, 6)
     }
 }
 

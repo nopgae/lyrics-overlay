@@ -30,25 +30,38 @@ final class YouTubeMusicPlayer: MusicSource {
     /// Browser that was playing last time; checked first.
     private var lastBrowser: String?
 
+    /// Song position and length. YT Music plays gaplessly into one <video>, so its currentTime keeps
+    /// counting across songs; the player API (or, failing that, the bar's "1:23 / 3:45") is per song.
+    private static let timeJS = """
+    function ytTime(v){var p=document.getElementById('movie_player');\
+    if(p&&typeof p.getCurrentTime==='function'&&p.getDuration()>0)return {cur:p.getCurrentTime(),dur:p.getDuration(),api:p};\
+    var i=document.querySelector('.time-info.ytmusic-player-bar');var s=i?i.textContent.split('/'):[];\
+    function sec(x){return x.trim().split(':').reduce(function(a,b){return a*60+(+b||0);},0);}\
+    if(s.length===2&&sec(s[1])>0)return {cur:sec(s[0]),dur:sec(s[1])};\
+    return {cur:v.currentTime,dur:v.duration||0};}
+    """
+
     // mediaSession metadata is what YT Music shows in Control Center; DOM is the fallback.
     private static let stateJS = """
-    (function(){var v=document.querySelector('video');if(!v)return '';\
+    (function(){\(timeJS)var v=document.querySelector('video');if(!v)return '';\
     var m=navigator.mediaSession&&navigator.mediaSession.metadata;\
     var t=document.querySelector('.title.ytmusic-player-bar');\
     var a=document.querySelector('.byline.ytmusic-player-bar a');\
     var art='';if(m&&m.artwork&&m.artwork.length){art=m.artwork[m.artwork.length-1].src;}\
+    var tm=ytTime(v);\
     return JSON.stringify({title:(m&&m.title)||(t?t.textContent.trim():''),\
     artist:(m&&m.artist)||(a?a.textContent.trim():''),album:(m&&m.album)||'',artwork:art,\
-    currentTime:v.currentTime,duration:v.duration||0,paused:v.paused});})()
+    currentTime:tm.cur,duration:tm.dur,paused:v.paused});})()
     """
 
-    /// Up to 10 queue entries after the playing one (the queue panel exists even while closed).
+    /// The queue entries after the playing one (the queue panel exists even while closed).
+    /// shortcut: capped at 100 (radio/automix queues grow without end); raise if longer queues matter.
     private static let queueJS = """
     (function(){var q=[].slice.call(document.querySelectorAll('ytmusic-player-queue-item'));\
     var cur=q.findIndex(function(e){var s=e.getAttribute('play-button-state');\
     return e.hasAttribute('selected')||s==='playing'||s==='paused';});\
     if(cur<0)return '[]';\
-    return JSON.stringify(q.slice(cur+1,cur+11).map(function(e){\
+    return JSON.stringify(q.slice(cur+1,cur+101).map(function(e){\
     function x(s){var n=e.querySelector(s);return n?n.textContent.trim():'';}\
     var im=e.querySelector('img');\
     return {title:x('.song-title'),artist:x('.byline'),duration:x('.duration'),art:im?im.src:''};}));})()
@@ -70,6 +83,53 @@ final class YouTubeMusicPlayer: MusicSource {
             (RecentTrack(title: i.title, artist: i.artist, album: "", duration: Self.seconds(i.duration)),
              i.art.hasPrefix("http") ? URL(string: Self.largeThumbnail(i.art)) : nil)
         }
+    }
+
+    // The player page's side panel tabs are Up next, Lyrics, Related; Lyrics is disabled when there are none.
+    private static let openLyricsJS = """
+    (function(){var t=document.querySelectorAll('ytmusic-player-page tp-yt-paper-tab')[1];\
+    if(!t||t.hasAttribute('disabled')||t.getAttribute('aria-disabled')==='true')return 'none';\
+    if(t.getAttribute('aria-selected')==='true')return 'open';t.click();return 'opened';})()
+    """
+    private static let readLyricsJS = """
+    (function(){var d=document.querySelector('ytmusic-description-shelf-renderer .description');\
+    return d?d.textContent:'';})()
+    """
+    private static let closeLyricsJS = """
+    (function(){var t=document.querySelectorAll('ytmusic-player-page tp-yt-paper-tab')[0];if(t)t.click();return '';})()
+    """
+
+    /// The page's own (unsynced) lyrics, read from its Lyrics tab; the tab is switched back afterwards.
+    /// The tab keeps the last song's text until the new one loads, so text equal to that is waited out.
+    /// shortcut: a song re-read right after its own lyrics (Refresh) times out as "none".
+    func pageLyrics() async -> [String]? {
+        guard let b = browsers.first(where: { $0.name == lastBrowser }) else { return nil }
+        let stale = await runJS(Self.readLyricsJS, in: b) ?? ""
+        guard let state = await runJS(Self.openLyricsJS, in: b), state != "none", !state.isEmpty else { return nil }
+        var text = ""
+        for _ in 0..<4 where text.isEmpty {
+            try? await Task.sleep(for: .seconds(1.5))
+            text = await runJS(Self.readLyricsJS, in: b) ?? ""
+            if state == "opened", text == stale { text = "" }  // an open tab updates by itself
+        }
+        if state == "opened" { _ = await runJS(Self.closeLyricsJS, in: b) }
+        let lines = text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        return lines.isEmpty ? nil : lines
+    }
+
+    /// Plays the queue entry with this title (the queue keeps songs already played, too).
+    func play(_ track: RecentTrack) async {
+        let js = """
+        (function(){var want=\(jsLiteral(track.title)),by=\(jsLiteral(track.artist));\
+        var q=[].slice.call(document.querySelectorAll('ytmusic-player-queue-item'));\
+        function x(e,s){var n=e.querySelector(s);return n?n.textContent.trim():'';}\
+        var e=q.find(function(e){return x(e,'.song-title')===want&&(!by||x(e,'.byline').indexOf(by)>=0);})\
+        ||q.find(function(e){return x(e,'.song-title')===want;});if(!e)return '';\
+        var b=e.querySelector('ytmusic-play-button-renderer')||e;b.click();return 'ok';})()
+        """
+        _ = await control(js)
     }
 
     /// "3:45" or "1:02:03" → seconds; 0 when unknown.
@@ -149,9 +209,10 @@ final class YouTubeMusicPlayer: MusicSource {
         return await AppleScriptRunner.shared.run(script, cache: cache)?.stringValue
     }
 
-    private func control(_ js: String) async {
-        guard let b = browsers.first(where: { $0.name == lastBrowser }) else { return }
-        _ = await runJS(js, in: b, cache: false)
+    @discardableResult
+    private func control(_ js: String) async -> String? {
+        guard let b = browsers.first(where: { $0.name == lastBrowser }) else { return nil }
+        return await runJS(js, in: b, cache: false)
     }
 
     func artwork(for snapshot: PlaybackSnapshot) async -> NSImage? {
@@ -168,6 +229,14 @@ final class YouTubeMusicPlayer: MusicSource {
         await control("(function(){var b=document.querySelector('.previous-button');if(b)b.click();return '';})()")
     }
     func seek(to seconds: TimeInterval) async {
-        await control("(function(){var v=document.querySelector('video');if(v)v.currentTime=\(seconds);return '';})()")
+        // Move the shared <video> by the difference, so the gapless offset is kept.
+        await control("(function(){\(Self.timeJS)var v=document.querySelector('video');if(!v)return '';var tm=ytTime(v);"
+            + "if(tm.api&&typeof tm.api.seekTo==='function'){tm.api.seekTo(\(seconds),true);}"
+            + "else{v.currentTime+=\(seconds)-tm.cur;}return '';})()")
     }
+}
+
+/// JavaScript string literal (JSON-escaped, so quotes and newlines are safe).
+private func jsLiteral(_ s: String) -> String {
+    (try? String(data: JSONEncoder().encode(s), encoding: .utf8)) ?? "''"
 }

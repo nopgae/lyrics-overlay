@@ -277,6 +277,8 @@ final class LyricsModel {
         recentTracks.append(queued ?? RecentTrack(title: s.title, artist: s.artist, album: s.album, duration: s.duration))
         if recentTracks.count > Self.recentLimit { recentTracks.removeFirst() }
         if let cover = queued?.artwork { artwork = cover }
+        // A cover opened ahead of time (Up Next) that starts playing goes back to live, synced lyrics.
+        if browsedTrack?.key == s.trackKey { browse(nil) }
         let query = TrackQuery(title: s.title, artist: s.artist, album: s.album, duration: s.duration)
         if s.source == .localFile, let sidecar = localPlayer.sidecarLyrics {
             fetchTask?.cancel()
@@ -296,7 +298,7 @@ final class LyricsModel {
     // shortcut: the queue is read once per track change, so edits to it mid-song show up at the next song.
     private func refreshUpcoming(_ s: PlaybackSnapshot) {
         guard s.source == .youtubeMusic,
-              let yt = sources.first(where: { $0.id == .youtubeMusic }) as? YouTubeMusicPlayer else {
+              let yt = youTubeMusic else {
             upcomingTracks = []
             return
         }
@@ -358,7 +360,15 @@ final class LyricsModel {
         isFetchingLyrics = true
         lyricsStatus = "Searching…"
         fetchTask = Task {
-            let result = await fetcher.search(query)
+            var result = await fetcher.search(query)
+            // Nothing in the lyrics databases: YouTube Music's own lyrics tab, unsynced.
+            if result == nil, lastQuery == query, snapshot?.source == .youtubeMusic, let yt = youTubeMusic,
+               let lines = await yt.pageLyrics(), lastQuery == query {
+                let r = LyricsResult(lines: LyricsFetcher.estimateTiming(lines, duration: query.duration),
+                                     source: "YouTube Music", synced: false)
+                await fetcher.store(query, r)
+                result = r
+            }
             guard !Task.isCancelled, lastQuery == query else { return }
             isFetchingLyrics = false
             log.info("Lyrics for \(query.title, privacy: .public): \(result.map { "\($0.source) \($0.lines.count) lines" } ?? "none", privacy: .public)")
@@ -536,6 +546,20 @@ final class LyricsModel {
 
     private var activeSource: MusicSource? {
         snapshot.flatMap { s in sources.first { $0.id == s.source } }
+    }
+
+    private var youTubeMusic: YouTubeMusicPlayer? {
+        sources.first { $0.id == .youtubeMusic } as? YouTubeMusicPlayer
+    }
+
+    /// Jumps to a cover-flow track; only YouTube Music (its queue) can do this.
+    func play(_ track: RecentTrack) {
+        guard track.key != snapshot?.trackKey, snapshot?.source == .youtubeMusic, let yt = youTubeMusic else { return }
+        browse(nil)
+        Task {
+            await yt.play(track)
+            requestPoll()
+        }
     }
 
     func playPause() { transport { await $0.playPause() } }
