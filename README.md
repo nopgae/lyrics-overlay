@@ -12,6 +12,10 @@ macOS 메뉴바 가사 앱. 지금 재생 중인 곡의 싱크 가사를 메뉴�
 
 YT Music 앱에서 실제로 재생하면서 찍은 화면이다(가사: LRCLIB). 데모 데이터로 찍으려면 `scripts/snapshot.sh`를 쓴다.
 
+![Cover Flow (데모 데이터)](docs/screenshots/coverflow.png)
+
+전체 가사 창의 Cover Flow: 왼쪽은 들은 곡, 가운데가 지금 곡, 오른쪽은 YouTube Music 다음 곡(위 그림은 데모 데이터라 다음 곡이 없다).
+
 **다운로드:** [Releases](https://github.com/nopgae/lyrics-overlay/releases/latest)에서 DMG를 받아 Applications로 끌어다 놓는다. 공증하지 않은 빌드라 처음 실행할 때 우클릭 → 열기가 필요하다.
 
 ## 기능
@@ -21,7 +25,7 @@ YT Music 앱에서 실제로 재생하면서 찍은 화면이다(가사: LRCLIB)
 | 메뉴바 | 현재 가사(길이 조절). 클릭하면 앨범아트·재생 컨트롤·딜레이·플레이어 선택 창 |
 | 노래방 패널 | 현재 줄이 왼쪽→오른쪽으로 채워지는 플로팅 패널. 앨범색 배경, 모든 Space와 전체화면 위에 표시 |
 | 전체 가사 창 | 앨범색 메시 그라데이션 배경, 줄을 클릭하면 그 위치로 이동, 전체화면 지원 |
-| Cover Flow | 들은 곡과 YouTube Music 다음 곡을 커버로 넘겨 보기. 클릭 = 그 곡 가사, 더블클릭 = 그 곡 재생(YouTube Music), 6초 뒤 현재 곡으로 복귀 |
+| Cover Flow | 들은 곡(최근 20곡, 앱을 다시 켜도 유지)과 YouTube Music 다음 곡을 커버로 넘겨 보기. 클릭 = 그 곡 가사, 더블클릭 = 그 곡 재생(YouTube Music), 6초 뒤 현재 곡으로 복귀 |
 | 노치 | 메뉴바 아이콘이 노치에 가려지면 노치 아래로 가사를 표시 (설정: 끔/자동/항상) |
 | 설정 | 일반·노래방·싱크·정보 |
 
@@ -70,7 +74,7 @@ YouTube Music 웹(Chromium 계열)은 브라우저 메뉴 View → Developer →
 - 기본 빌드는 ad-hoc 서명이고 공증(notarization)을 하지 않아, 다른 Mac에서 DMG로 설치하면 처음 실행 시 Gatekeeper 경고가 뜬다.
 - 시스템 Now Playing은 비공개 프레임워크(MediaRemote)를 `/usr/bin/perl` 경유로 읽는 우회 방식이라 macOS 업데이트로 깨질 수 있다.
 - 가사 싱크 품질은 LRCLIB/NetEase에 올라온 LRC에 의존한다. 가사가 없거나 타이밍이 틀린 곡은 딜레이 조절로만 보정된다.
-- YouTube Music 웹 연동(현재 곡·대기열·가사 탭·더블클릭 재생)은 페이지 구조를 읽는 방식이라 YouTube Music 화면 개편으로 깨질 수 있다. Cover Flow의 들은 곡 목록은 앱을 끄면 사라진다.
+- YouTube Music 웹 연동(현재 곡·대기열·가사 탭·더블클릭 재생)은 페이지 구조를 읽는 방식이라 YouTube Music 화면 개편으로 깨질 수 있다.
 
 ## 구조
 
