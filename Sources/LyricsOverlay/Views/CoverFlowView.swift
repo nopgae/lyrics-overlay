@@ -32,7 +32,9 @@ struct CoverFlowView: View {
                                 : max(40, min((geo.size.height - 80) / 1.3, geo.size.width * 0.3))
             VStack(spacing: 0) {
                 ZStack {
-                    ForEach(Array(tracks.enumerated()), id: \.element.id) { i, track in
+                    // Only covers near the selection: a 100-song queue would otherwise be 100 3D layers.
+                    ForEach(Array(tracks.enumerated()).filter { abs($0.offset - selected) <= Self.drawnRadius },
+                            id: \.element.id) { i, track in
                         let d = Double(i - selected) + dragOffset
                         let tilt = max(-1, min(1, d)) * 55
                         Cover(track: track, side: side, reflection: !vertical)
@@ -102,6 +104,7 @@ struct CoverFlowView: View {
         }
         .onAppear {
             focused = true
+            guard monitor == nil else { return }  // onAppear can repeat without onDisappear
             // SwiftUI on macOS has no scroll-wheel gesture; flip one cover per ~40 pt scrolled.
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in
                 guard e.window?.frameAutosaveName == FullLyricsWindowController.autosaveName,
@@ -117,7 +120,11 @@ struct CoverFlowView: View {
                 return nil
             }
         }
-        .onDisappear { monitor.map(NSEvent.removeMonitor) }
+        .onDisappear {
+            monitor.map(NSEvent.removeMonitor)
+            monitor = nil
+            idleReturn?.cancel()
+        }
     }
 
     private func select(_ i: Int) {
@@ -132,6 +139,8 @@ struct CoverFlowView: View {
     }
 
     static let idleSeconds = 6.0
+    /// Covers this far from the selection are drawn; beyond it they're off screen or hidden behind.
+    static let drawnRadius = 15
 
     private func backToNowPlaying() {
         idleReturn?.cancel()

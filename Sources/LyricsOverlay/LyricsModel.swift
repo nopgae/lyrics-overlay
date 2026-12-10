@@ -156,6 +156,8 @@ final class LyricsModel {
     private var missCount = 0
     private var lastQuery: TrackQuery?
     private var fetchTask: Task<Void, Never>?
+    private var upcomingTask: Task<Void, Never>?
+    private static let iTunesQueueLookups = 3
     private var lineTimer: Task<Void, Never>?
     private var pollLoop: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
@@ -297,23 +299,26 @@ final class LyricsModel {
 
     // shortcut: the queue is read once per track change, so edits to it mid-song show up at the next song.
     private func refreshUpcoming(_ s: PlaybackSnapshot) {
+        upcomingTask?.cancel()
         guard s.source == .youtubeMusic,
               let yt = youTubeMusic else {
             upcomingTracks = []
             return
         }
         let key = s.trackKey
-        Task {
+        upcomingTask = Task {
             let items = await yt.upcoming()
             guard snapshot?.trackKey == key else { return }
             let old = upcomingTracks
             upcomingTracks = items.map { item in old.first { $0.key == item.track.key } ?? item.track }
-            for item in items {
+            for (n, item) in items.enumerated() {
+                guard !Task.isCancelled else { return }
                 guard let i = upcomingTracks.firstIndex(where: { $0.key == item.track.key }),
                       upcomingTracks[i].artwork == nil else { continue }
-                // No thumbnail URL (not loaded by the page yet): ask iTunes instead.
+                // No thumbnail URL (not loaded by the page yet): ask iTunes instead, only for the
+                // next few, as its Search API allows ~20 calls a minute and the current cover needs it too.
                 var url = item.artworkURL
-                if url == nil {
+                if url == nil, n < Self.iTunesQueueLookups {
                     url = await ArtworkFinder.hiResURL(title: item.track.title, artist: item.track.artist,
                                                        duration: item.track.duration)
                 }
