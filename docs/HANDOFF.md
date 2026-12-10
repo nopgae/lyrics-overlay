@@ -13,7 +13,7 @@
 | 전체 테스트 | `swift test` | 55개. `LIVE=1`이면 LRCLIB·iTunes 실제 호출 포함 |
 | YouTube Music 페이지 스크립트 | `swift test --filter YouTubeMusicScriptTests` | node 필요. Swift 소스의 JS 문자열을 가짜 DOM에서 실행 |
 | AppleScript 문법 | `swift test --filter AppleScriptCompileTests` | 설치된 플레이어·브라우저 사전으로 컴파일만(이벤트 안 보냄) |
-| 화면 | `scripts/snapshot.sh OUT` | 데모 데이터로 9장. 화면 기록 권한 필요 |
+| 화면 | `scripts/snapshot.sh OUT` | 데모 데이터로 13장(광고 상태 karaoke_ad·notch_ad 포함). 화면 기록 권한 필요 |
 | 릴리스 빌드 | `OUT_DIR=/tmp/x scripts/dmg.sh` | build/의 실행 중인 앱을 덮어쓰지 않음 |
 | 경고 | `swift build 2>&1 \| grep -c warning:` | 0이어야 함 (debug·release) |
 
