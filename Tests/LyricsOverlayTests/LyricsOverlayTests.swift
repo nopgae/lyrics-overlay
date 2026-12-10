@@ -1,4 +1,5 @@
 import AVFoundation
+import LyricsCore
 import XCTest
 @testable import LyricsOverlay
 
@@ -308,5 +309,87 @@ final class LocalFilePlayerTests: XCTestCase {
         XCTAssertNil(player.sidecarLyrics)  // the model then searches online
         let s = await player.snapshot()
         XCTAssertEqual(s?.title, "Plain")
+    }
+}
+
+/// The model with one scripted source and no network: what an ad does to the track state.
+@MainActor
+final class AdTransitionTests: XCTestCase {
+    final class ScriptedSource: MusicSource {
+        let id = SourceID.youtubeMusic
+        var current: PlaybackSnapshot?
+        func snapshot() async -> PlaybackSnapshot? { current }
+        /// Sharp (≥ 400 px), so the model doesn't go looking for a bigger cover online.
+        func artwork(for snapshot: PlaybackSnapshot) async -> NSImage? {
+            let image = NSImage(size: NSSize(width: 500, height: 500))
+            image.addRepresentation(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 500, pixelsHigh: 500, bitsPerSample: 8,
+                                                     samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                     colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!)
+            return image
+        }
+        func playPause() async {}
+        func next() async {}
+        func previous() async {}
+        func seek(to seconds: TimeInterval) async {}
+    }
+
+    final class Offline: URLProtocol {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+        override func stopLoading() {}
+    }
+
+    private let source = ScriptedSource()
+    private var model: LyricsModel!
+
+    override func setUp() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [Offline.self]
+        model = LyricsModel(sources: [source], fetcher: LyricsFetcher(session: URLSession(configuration: config)))
+    }
+
+    private func song(_ title: String, at position: TimeInterval) -> PlaybackSnapshot {
+        PlaybackSnapshot(source: .youtubeMusic, title: title, artist: "Artist", album: "", position: position,
+                         duration: 200, isPaused: false, fetchedAt: Date())
+    }
+
+    private let ad = PlaybackSnapshot(source: .youtubeMusic, title: "", artist: "", album: "", position: 0,
+                                      duration: 0, isPaused: false, fetchedAt: Date(), isAd: true)
+
+    /// Polls once with `snapshot` playing and waits until the model has taken it in.
+    private func play(_ snapshot: PlaybackSnapshot, until done: () -> Bool) async throws {
+        source.current = snapshot
+        model.requestPoll()
+        for _ in 0..<200 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(done(), "model didn't reach the expected state")
+    }
+
+    func testAdHoldsTheSongAndTheSameSongResumes() async throws {
+        try await play(song("Song A", at: 10)) { model.snapshot?.title == "Song A" }
+        try await play(ad) { model.isAdPlaying }
+        XCTAssertEqual(model.snapshot?.title, "Song A", "the ad must not replace the song")
+        XCTAssertEqual(model.snapshot?.isPaused, true)
+        XCTAssertEqual(model.menuBarTitle, LyricsModel.adLabel)
+        XCTAssertEqual(model.recentTracks.map(\.title), ["Song A"], "the ad must not enter the history")
+
+        try await play(song("Song A", at: 40)) { !model.isAdPlaying }
+        XCTAssertEqual(model.snapshot?.isPaused, false)
+        XCTAssertEqual(model.snapshot?.position ?? 0, 40, accuracy: 0.001)
+        XCTAssertEqual(model.recentTracks.map(\.title), ["Song A"], "resuming isn't a new track")
+    }
+
+    func testAdThenANewSong() async throws {
+        try await play(song("Song A", at: 150)) { model.snapshot?.title == "Song A" }
+        try await play(ad) { model.isAdPlaying }
+        try await play(song("Song B", at: 0)) { model.snapshot?.title == "Song B" }
+        XCTAssertFalse(model.isAdPlaying)
+        XCTAssertEqual(model.recentTracks.map(\.title), ["Song A", "Song B"])
+    }
+
+    func testAdBeforeAnySong() async throws {
+        try await play(ad) { model.isAdPlaying }
+        XCTAssertNil(model.snapshot, "an ad alone is not a track")
+        XCTAssertTrue(model.recentTracks.isEmpty)
     }
 }

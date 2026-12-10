@@ -133,10 +133,10 @@ final class LyricsModel {
     /// Text for the status item, or nil to show just the icon.
     var menuBarTitle: String? {
         guard showLyricsInMenuBar, let snapshot else { return nil }
-        if isAdPlaying { return Self.adLabel }
         // While the toggle shows the hidden icons the menu bar is crowded — icons beside
         // the notch end up behind it — so keep the status item down to the ♪ icon.
         if iconHidingEnabled && !iconsHidden { return nil }
+        if isAdPlaying { return Self.adLabel }
         if let line = currentLine, !line.isEmpty, !snapshot.isPaused {
             // Long lines are shown page by page while they're sung (see restartLineTimer).
             let pages = LyricPager.pages(line, maxLength: effectiveMenuBarLength)
@@ -151,10 +151,7 @@ final class LyricsModel {
     private let localPlayer = LocalFilePlayer()
     private let nowPlaying = SystemNowPlayingSource()
     private let sources: [MusicSource]
-    private let fetcher = LyricsFetcher(
-        cacheDirectory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("com.nopgae.lyrics-overlay/lyrics", isDirectory: true)
-    )
+    private let fetcher: LyricsFetcher
 
     private var isPolling = false
     private var pollAgain = false
@@ -170,8 +167,13 @@ final class LyricsModel {
     /// Notification-driven sources only need this to pick up seeks.
     private static let resyncInterval: TimeInterval = 4
 
-    init() {
-        sources = [AppleMusicPlayer(), SpotifyPlayer(), YouTubeMusicPlayer(), nowPlaying, localPlayer]
+    /// Tests pass their own sources and an offline fetcher.
+    init(sources: [MusicSource]? = nil, fetcher: LyricsFetcher? = nil) {
+        self.sources = sources ?? [AppleMusicPlayer(), SpotifyPlayer(), YouTubeMusicPlayer(), nowPlaying, localPlayer]
+        self.fetcher = fetcher ?? LyricsFetcher(
+            cacheDirectory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("com.nopgae.lyrics-overlay/lyrics", isDirectory: true)
+        )
         let d = UserDefaults.standard
         lyricOffset = d.object(forKey: "lyricOffset") as? Double ?? Self.defaultLyricOffset
         sourceOverride = d.string(forKey: "sourceOverride").flatMap(SourceID.init(rawValue:))
