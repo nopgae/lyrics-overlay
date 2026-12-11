@@ -28,9 +28,9 @@
 **결론:** Music.app 확인까지 끝남(12/11) → 통째로 병합 권장.
 
 ## 지금 상태
-- `main`: 1.0.0 이후 Cover Flow·YouTube Music 연동까지 병합됨(3450ad0).
-- `nightly-1211`: 리뷰 수정, 테스트 59개, 1.1.0 릴리스 준비 초안. 로컬 브랜치만, push 안 함.
-- 1.1.0은 아직 태그·릴리스 안 함. Info.plist는 1.1.0 (build 2).
+- `main`: 12/11 nightly-1211을 fast-forward로 병합함(로컬만, origin에는 아직 3450ad0). 병합 후 테스트 59개 통과, 경고 0(debug·release, 새 빌드 폴더로 전체 빌드).
+- 남은 결정: origin push, 1.1.0 태그·릴리스·DMG 배포. Info.plist는 이미 1.1.0 (build 2).
+- 남은 확인: YouTube Music 재생 중 Cover Flow 오른쪽(다음 곡) 커버가 다 뜨는지(148f558).
 
 ## 검증하는 법
 | 무엇을 | 명령 | 비고 |
