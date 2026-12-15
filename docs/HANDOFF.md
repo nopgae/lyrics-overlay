@@ -30,18 +30,19 @@
 ## 지금 상태
 - `main`: 12/11 nightly-1211을 fast-forward로 병합함(로컬만, origin에는 아직 3450ad0). 병합 후 테스트 59개 통과, 경고 0(debug·release, 새 빌드 폴더로 전체 빌드).
 - 1.1.0: 12/15 태그 v1.1.0·GitHub 릴리스(DMG, ad-hoc 서명·공증 안 함).
-- 1.1.1: 12/16 로컬 준비만(버전·CHANGELOG·DMG `dist/release-1.1.1/`). NetEase 쿠키 때문에 엉뚱한 가사/가사 없음 → 쿠키 안 남김·제목 확인. push·태그·릴리스는 사용자 승인 대기.
+- 1.1.1: 12/16 로컬 준비만(버전·CHANGELOG·DMG `dist/release-1.1.1/`). NetEase 쿠키 때문에 엉뚱한 가사/가사 없음 → 쿠키 안 남김·제목 확인. LRCLIB가 instrumental로 표시한 곡은 자유 검색 1회. push·태그·릴리스는 사용자 승인 대기(승인되면 `scripts/release.sh --yes`).
 - 남은 확인: YouTube Music 재생 중 Cover Flow 오른쪽(다음 곡) 커버가 다 뜨는지(148f558).
 
 ## 검증하는 법
 | 무엇을 | 명령 | 비고 |
 |---|---|---|
-| 전체 테스트 | `swift test` | 66개. `LIVE=1`이면 LRCLIB·iTunes 실제 호출 포함 |
+| 전체 테스트 | `swift test` | 67개. `LIVE=1`이면 LRCLIB·iTunes 실제 호출 포함 |
 | YouTube Music 페이지 스크립트 | `swift test --filter YouTubeMusicScriptTests` | node 필요. Swift 소스의 JS 문자열을 가짜 DOM에서 실행 |
 | AppleScript 문법 | `swift test --filter AppleScriptCompileTests` | 설치된 플레이어·브라우저 사전으로 컴파일만(이벤트 안 보냄) |
 | 화면 | `scripts/snapshot.sh OUT` | 데모 데이터로 13장(광고 상태 karaoke_ad·notch_ad 포함). 화면 기록 권한 필요 |
 | 릴리스 빌드 | `OUT_DIR=/tmp/x scripts/dmg.sh` | build/의 실행 중인 앱을 덮어쓰지 않음 |
 | 경고 | `swift build 2>&1 \| grep -c warning:` | 0이어야 함 (debug·release) |
+| 릴리스 공개 | `scripts/release.sh` (확인만) → `--yes` | DMG는 `OUT_DIR=$PWD/dist/release-<버전> scripts/dmg.sh`, 노트는 같은 폴더 `RELEASE_NOTES.md`(sha256 포함). DMG 안 경로·이메일 검사는 `grep -a`(`strings`는 놓침) |
 
 ## 구조에서 알아야 할 것
 - 플레이어 우선순위: Music → Spotify → YouTube Music(브라우저) → 시스템 Now Playing. 재생 중인 소스가 멈춘 소스를 이긴다. YouTube Music 광고 중에는 YouTube Music 스냅샷(`isAd`)이 이겨서 지금 곡을 멈춘 채 유지한다.
