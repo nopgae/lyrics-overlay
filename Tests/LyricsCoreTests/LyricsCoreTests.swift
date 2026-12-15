@@ -312,6 +312,30 @@ final class LyricsFetcherTests: XCTestCase {
         XCTAssertEqual(r?.lines.first?.text, "Found")
     }
 
+    func testUnsyncedCacheIsCheckedOnceForSyncedLyrics() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func fetcher(_ proto: URLProtocol.Type) -> LyricsFetcher {
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [proto]
+            return LyricsFetcher(session: URLSession(configuration: config), cacheDirectory: dir)
+        }
+        let q = TrackQuery(title: "Old", artist: "Entry", duration: 100)
+        // As the app saves YouTube Music page lyrics when the databases had none.
+        await fetcher(FailingProtocol.self).store(q, LyricsResult(lines: [LyricLine(time: 5, text: "Page")],
+                                                                  source: "YouTube Music", synced: false))
+
+        let offline = await fetcher(FailingProtocol.self).search(q)
+        XCTAssertEqual(offline?.lines.first?.text, "Page", "offline: the saved copy still shows")
+
+        let online = await fetcher(CannedLRCLIBProtocol.self).search(q)
+        XCTAssertEqual(online?.lines.first?.text, "Hello", "synced lyrics found since then win")
+        XCTAssertEqual(online?.synced, true)
+
+        let later = await fetcher(FailingProtocol.self).search(q)
+        XCTAssertEqual(later?.lines.first?.text, "Hello", "and replace the saved copy")
+    }
+
     func testNetEaseCacheFromBeforeTheTitleCheckIsFetchedAgain() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

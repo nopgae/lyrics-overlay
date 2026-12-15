@@ -87,12 +87,17 @@ public actor LyricsFetcher {
     public func search(_ q: TrackQuery) async -> LyricsResult? {
         if let hit = cache[q.cacheKey], hit.fits(q) { return hit }
         if misses.contains(q.missKey) { return nil }
+        var stale: LyricsResult?
         if let file = diskFile(q), let data = try? Data(contentsOf: file),
            let saved = try? JSONDecoder().decode(LyricsResult.self, from: data), saved.fits(q),
            // Before 1.1.1 a NetEase hit was any song of the right length: fetch those again.
            saved.source != "NetEase" || saved.matchedTitle != nil {
-            cache[q.cacheKey] = saved
-            return saved
+            if saved.synced {
+                cache[q.cacheKey] = saved
+                return saved
+            }
+            // Unsynced (YouTube Music's page, LRCLIB plain text): look for synced ones once a launch.
+            stale = saved
         }
 
         var hadError = false
@@ -128,6 +133,10 @@ public actor LyricsFetcher {
         }
         if let plain {
             return remember(q, LyricsResult(lines: Self.estimateTiming(plain, duration: q.duration), source: "LRCLIB", synced: false))
+        }
+        if let stale {
+            cache[q.cacheKey] = stale
+            return stale
         }
         // A network blip must not hide lyrics for the rest of the session.
         if !hadError { misses.insert(q.missKey) }
