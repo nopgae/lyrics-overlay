@@ -66,7 +66,8 @@ public actor LyricsFetcher {
         if let session {
             self.session = session
         } else {
-            let config = URLSessionConfiguration.default
+            // Ephemeral: with the cookie NetEase sets, its search answers with random popular songs.
+            let config = URLSessionConfiguration.ephemeral
             config.timeoutIntervalForRequest = 5
             config.httpAdditionalHeaders = ["User-Agent": "Lyrics Overlay (https://github.com/nopgae/lyrics-overlay)"]
             self.session = URLSession(configuration: config)
