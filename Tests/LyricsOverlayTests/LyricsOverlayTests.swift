@@ -501,3 +501,54 @@ final class HistoryPersistenceTests: XCTestCase {
         XCTAssertEqual(makeModel(AdTransitionTests.ScriptedSource()).recentTracks.count, LyricsModel.recentLimit)
     }
 }
+
+/// Refresh (refetchLyrics) must reach the network again even after a cached miss or a cached hit.
+@MainActor
+final class RefetchTests: XCTestCase {
+    /// LRCLIB answering with `lyric` as its only synced line, or 404 everywhere while it is nil.
+    final class Switchable: URLProtocol {
+        nonisolated(unsafe) static var lyric: String?
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() {
+            let url = request.url!
+            var status = 404, body = ""
+            if url.host == "lrclib.net", let lyric = Self.lyric {
+                let item = #"{"trackName":"Song","artistName":"Artist","duration":200,"syncedLyrics":"[00:01.00]\#(lyric)"}"#
+                status = 200
+                body = url.path == "/api/get" ? item : "[\(item)]"
+            }
+            let resp = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        override func stopLoading() {}
+    }
+
+    private func waitFor(_ done: () -> Bool) async throws {
+        for _ in 0..<300 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(done(), "timed out")
+    }
+
+    func testRefreshAfterAMissAndAfterAHit() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [Switchable.self]
+        let source = AdTransitionTests.ScriptedSource()
+        let model = LyricsModel(sources: [source], fetcher: LyricsFetcher(session: URLSession(configuration: config)),
+                                historyDirectory: nil)
+        Switchable.lyric = nil
+        source.current = PlaybackSnapshot(source: .youtubeMusic, title: "Song", artist: "Artist", album: "",
+                                          position: 10, duration: 200, isPaused: false, fetchedAt: Date())
+        model.requestPoll()
+        try await waitFor { model.lyricsStatus == "No lyrics found" }
+
+        Switchable.lyric = "Added later"  // someone uploads them
+        model.refetchLyrics()
+        try await waitFor { model.lyrics.first?.text == "Added later" }
+
+        Switchable.lyric = "Corrected"  // and fixes them
+        model.refetchLyrics()
+        try await waitFor { model.lyrics.first?.text == "Corrected" }
+    }
+}
