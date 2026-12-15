@@ -109,6 +109,13 @@ public actor LyricsFetcher {
                 plain = plain ?? p
             } catch { hadError = true }
         }
+        // LRCLIB marks some songs as instrumental (no lyrics) under their plain title while uploads
+        // titled "… (feat. X)" or "Artist - Title" have them; free-text search finds those.
+        do {
+            if let (synced, name) = try await lrclibFreeText(title: cleaned.0, artist: cleaned.1, duration: q.duration) {
+                return remember(q, LyricsResult(lines: synced, source: "LRCLIB", synced: true, matchedTitle: name))
+            }
+        } catch { hadError = true }
         for (title, artist) in queries {
             do {
                 if let r = try await searchNetEase(title: title, artist: artist, duration: q.duration) {
@@ -171,7 +178,9 @@ public actor LyricsFetcher {
 
     // MARK: - LRCLIB
 
-    private struct LRCLIBItem: Decodable {
+    struct LRCLIBItem: Decodable {
+        var trackName: String?
+        var artistName: String?
         var duration: Double?
         var syncedLyrics: String?
         var plainLyrics: String?
@@ -235,6 +244,19 @@ public actor LyricsFetcher {
         } catch {
             return .failure(error)
         }
+    }
+
+    /// One `q=` search; the hit must pass the same title/artist check as NetEase's.
+    private func lrclibFreeText(title: String, artist: String, duration: TimeInterval)
+        async throws -> ([LyricLine], String?)?
+    {
+        guard let data = try await get(lrclib("/api/search", [URLQueryItem(name: "q", value: "\(title) \(artist)")])),
+              let list = try? JSONDecoder().decode([LRCLIBItem].self, from: data) else { return nil }
+        let withLyrics = list.filter { !LRCParser.parse($0.syncedLyrics ?? "").isEmpty }
+        guard let hit = Self.pickMatch(withLyrics, title: title, artist: artist, duration: duration,
+                                       names: { [$0.trackName ?? ""] }, artists: { [$0.artistName ?? ""] },
+                                       seconds: { $0.duration ?? 0 }) else { return nil }
+        return (LRCParser.parse(hit.syncedLyrics ?? ""), hit.trackName)
     }
 
     private func lrclib(_ path: String, _ items: [URLQueryItem]) -> URL {
@@ -307,13 +329,19 @@ public actor LyricsFetcher {
     /// one by the same artist wins over covers, and karaoke tracks are skipped.
     static func pickNetEase(_ songs: [NetEaseSearch.Song], title: String, artist: String,
                             duration: TimeInterval) -> NetEaseSearch.Song? {
+        pickMatch(songs, title: title, artist: artist, duration: duration,
+                  names: { [$0.name ?? ""] + ($0.alias ?? []) + ($0.transNames ?? []) },
+                  artists: { ($0.artists ?? []).map(\.name) }, seconds: { ($0.duration ?? 0) / 1000 })
+    }
+
+    static func pickMatch<T>(_ items: [T], title: String, artist: String, duration: TimeInterval,
+                             names: (T) -> [String], artists: (T) -> [String], seconds: (T) -> Double) -> T? {
         let wantsInst = isInstrumental(title)
-        let fit = songs.filter { s in
-            durationOK((s.duration ?? 0) / 1000, duration)
-                && sameTitle([s.name ?? ""] + (s.alias ?? []) + (s.transNames ?? []), title)
-                && (wantsInst || !isInstrumental(s.name ?? ""))
+        let fit = items.filter { s in
+            durationOK(seconds(s), duration) && sameTitle(names(s), title)
+                && (wantsInst || !names(s).contains(where: isInstrumental))
         }
-        return fit.first { sameTitle(($0.artists ?? []).map(\.name), artist) } ?? fit.first
+        return fit.first { sameTitle(artists($0), artist) } ?? fit.first
     }
 
     /// Either contains the other once case, accents, spaces and punctuation are ignored.

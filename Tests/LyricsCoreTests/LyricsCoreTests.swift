@@ -278,6 +278,17 @@ final class LyricsFetcherTests: XCTestCase {
         XCTAssertEqual(hit?.lines.first?.text, "Hello", "an entry without a length can't be checked, so it is trusted")
     }
 
+    func testFreeTextSearchFindsLyricsLRCLIBMarkedInstrumental() async {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [InstrumentalLRCLIBProtocol.self]
+        let fetcher = LyricsFetcher(session: URLSession(configuration: config))
+        InstrumentalLRCLIBProtocol.freeTextAsked = 0
+        let r = await fetcher.search(TrackQuery(title: "Kiss Me More", artist: "Doja Cat", duration: 208))
+        XCTAssertEqual(r?.lines.first?.text, "Right one", "same title, length and artist; the uploader's copy only if none")
+        XCTAssertEqual(r?.source, "LRCLIB")
+        XCTAssertEqual(InstrumentalLRCLIBProtocol.freeTextAsked, 1)
+    }
+
     func testNetEaseCacheFromBeforeTheTitleCheckIsFetchedAgain() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -312,6 +323,39 @@ final class LyricsFetcherTests: XCTestCase {
 }
 
 /// Answers every LRCLIB request with one synced hit.
+/// LRCLIB as it answers for "Kiss Me More": the plain title is marked instrumental, only free-text
+/// search finds the "(feat. SZA)" uploads. Everything else (NetEase) is 404.
+final class InstrumentalLRCLIBProtocol: URLProtocol {
+    nonisolated(unsafe) static var freeTextAsked = 0
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let url = request.url!
+        let empty = #"{"trackName":"Kiss Me More","artistName":"Doja Cat","duration":208,"instrumental":true}"#
+        var status = 200, body = ""
+        if url.host != "lrclib.net" {
+            status = 404
+        } else if url.path == "/api/get" {
+            body = empty
+        } else if url.query?.contains("q=") == true {
+            Self.freeTextAsked += 1
+            body = """
+            [{"trackName":"Dua Lipa ft. DaBaby","artistName":"Doja Cat","duration":208,"syncedLyrics":"[00:01.00]Wrong title"},
+             {"trackName":"Kiss Me More (feat. SZA)","artistName":"Doja Cat","duration":329,"syncedLyrics":"[00:01.00]Wrong length"},
+             {"trackName":"Doja Cat - Kiss Me More ft. SZA","artistName":"7clouds","duration":209,"syncedLyrics":"[00:01.00]Uploader"},
+             {"trackName":"Kiss Me More (feat. SZA)","artistName":"Doja Cat","duration":209,"syncedLyrics":"[00:01.00]Right one"}]
+            """
+        } else {
+            body = "[\(empty)]"
+        }
+        let resp = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
 final class CannedLRCLIBProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
