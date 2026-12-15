@@ -250,7 +250,7 @@ public actor LyricsFetcher {
 
     private struct NetEaseSearch: Decodable {
         struct Result: Decodable { var songs: [Song]? }
-        struct Song: Decodable { var id: Int; var duration: Double? }
+        struct Song: Decodable { var id: Int; var name: String?; var alias: [String]?; var duration: Double? }
         var result: Result?
     }
     private struct NetEaseLyric: Decodable {
@@ -273,7 +273,10 @@ public actor LyricsFetcher {
 
         guard let data = try await send(req),
               let found = try? JSONDecoder().decode(NetEaseSearch.self, from: data),
-              let song = found.result?.songs?.first(where: { Self.durationOK(($0.duration ?? 0) / 1000, duration) })
+              let song = found.result?.songs?.first(where: {
+                  Self.durationOK(($0.duration ?? 0) / 1000, duration)
+                      && Self.sameTitle([$0.name ?? ""] + ($0.alias ?? []), title)
+              })
         else { return nil }
 
         var lyricReq = URLRequest(url: URL(string: "https://music.163.com/api/song/lyric?id=\(song.id)&lv=1")!)
@@ -283,6 +286,18 @@ public actor LyricsFetcher {
         let lines = LRCParser.parse(lyric.lrc?.lyric ?? "")
             .filter { line in !Self.netEaseMeta.contains { line.text.hasPrefix($0) } }
         return lines.isEmpty ? nil : LyricsResult(lines: lines, source: "NetEase", synced: true)
+    }
+
+    /// NetEase's search is fuzzy: with nothing better it returns any song of about the right
+    /// length (Chinese lyrics for an English rap song), so one of its names must match the title.
+    static func sameTitle(_ names: [String], _ title: String) -> Bool {
+        let t = fold(title)
+        return !t.isEmpty && names.map(fold).contains { !$0.isEmpty && ($0.contains(t) || t.contains($0)) }
+    }
+
+    private static func fold(_ s: String) -> String {
+        String(String.UnicodeScalarView(s.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }))
     }
 
     // MARK: - HTTP

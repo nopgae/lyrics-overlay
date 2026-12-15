@@ -138,6 +138,15 @@ final class LyricsFetcherTests: XCTestCase {
         XCTAssertTrue(LyricsFetcher.durationOK(200, 0))
     }
 
+    func testNetEaseHitMustShareTheTitle() {
+        XCTAssertFalse(LyricsFetcher.sameTitle(["稳稳的幸福"], "Percocets"))
+        XCTAssertTrue(LyricsFetcher.sameTitle(["Percocets"], "percocets"))
+        XCTAssertTrue(LyricsFetcher.sameTitle(["Hype Boy"], "Hype Boy (Official Audio)"))
+        XCTAssertTrue(LyricsFetcher.sameTitle(["红豆", "Red Bean"], "Red Bean"))
+        XCTAssertTrue(LyricsFetcher.sameTitle(["Café"], "CAFE"))
+        XCTAssertFalse(LyricsFetcher.sameTitle(["!!!"], "Percocets"))
+    }
+
     func testEstimatedTimingSpreadsOverTrack() {
         let lines = LyricsFetcher.estimateTiming(["a", "b", "c"], duration: 120)
         XCTAssertEqual(lines.map(\.time), [15, 45, 75])
