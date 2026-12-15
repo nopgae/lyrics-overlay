@@ -29,7 +29,7 @@
 
 ## 지금 상태
 - `main`: 12/11 nightly-1211을 fast-forward로 병합함(로컬만, origin에는 아직 3450ad0). 병합 후 테스트 59개 통과, 경고 0(debug·release, 새 빌드 폴더로 전체 빌드).
-- 남은 결정: origin push, 1.1.0 태그·릴리스·DMG 배포. Info.plist는 이미 1.1.0 (build 2).
+- 1.1.0: 12/15 태그 v1.1.0·GitHub 릴리스(DMG, ad-hoc 서명·공증 안 함).
 - 남은 확인: YouTube Music 재생 중 Cover Flow 오른쪽(다음 곡) 커버가 다 뜨는지(148f558).
 
 ## 검증하는 법
@@ -54,7 +54,7 @@
 - 그때 고친 것: 대기열 항목마다 다른 버전(뮤직비디오↔곡)이 숨은 `#counterpart-renderer`로 붙어 있어 중복·영상판이 섞였음 → 제외. 화면 밖 항목의 img는 1px 자리표시라 커버가 1/49만 나왔음 → 항목 `data.thumbnail`에서 가져와 49/49.
 - 여전히 미확인: 광고 클래스(`ad-showing`, 재생해야 보임), 재생 버튼 클릭 결과(누르면 재생됨), 브라우저 AppleScript의 `execute javascript`에서도 항목 `data`가 보이는지(안 보이면 예전처럼 img로 폴백).
 - Spotify: 이 Mac에 설치되어 있지 않아 컴파일 테스트도 건너뜀.
-- Music.app: 1.0.0부터 스크립트가 컴파일되지 않아 동작하지 않았음(`st` 예약어). nightly에서 고침. 실제 재생으로는 미확인.
+- Music.app: 1.0.0부터 스크립트가 컴파일되지 않아 동작하지 않았음(`st` 예약어). 1.1.0에서 고침, 12/11 실제 재생으로 확인.
 - Cover Flow 기록은 `.../history/history.json`과 커버 JPEG(최근 20곡)로 유지. 앱을 켜면 마지막 곡이 재생 전에도 "Now Playing" 자리에 보인다.
 - `LyricsModel(sources:fetcher:historyDirectory:)`: 테스트는 가짜 소스·오프라인 fetcher·임시 폴더(또는 nil)를 넘긴다. 기본값은 실제 경로이니 테스트에서 빠뜨리지 말 것.
 - 서명: 기본 ad-hoc. 다시 빌드할 때마다 자동화 권한을 다시 묻는다. 고정 인증서는 `SIGN_IDENTITY`.
