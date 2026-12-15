@@ -278,6 +278,29 @@ final class LyricsFetcherTests: XCTestCase {
         XCTAssertEqual(hit?.lines.first?.text, "Hello", "an entry without a length can't be checked, so it is trusted")
     }
 
+    func testNetEaseCacheFromBeforeTheTitleCheckIsFetchedAgain() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [CannedLRCLIBProtocol.self]
+        let q = TrackQuery(title: "Old", artist: "Entry", duration: 100)
+        _ = await LyricsFetcher(session: URLSession(configuration: config), cacheDirectory: dir).search(q)
+        let file = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).first)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        let offlineConfig = URLSessionConfiguration.ephemeral
+        offlineConfig.protocolClasses = [FailingProtocol.self]
+
+        json["source"] = "NetEase"  // as 1.1.0 saved it: no matchedTitle
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        var hit = await LyricsFetcher(session: URLSession(configuration: offlineConfig), cacheDirectory: dir).search(q)
+        XCTAssertNil(hit)
+
+        json["matchedTitle"] = "Old"
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        hit = await LyricsFetcher(session: URLSession(configuration: offlineConfig), cacheDirectory: dir).search(q)
+        XCTAssertEqual(hit?.lines.first?.text, "Hello")
+    }
+
     /// Live LRCLIB check; skipped unless LIVE=1.
     func testLiveLRCLIB() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["LIVE"] == "1")

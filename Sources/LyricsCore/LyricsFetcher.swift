@@ -7,12 +7,16 @@ public struct LyricsResult: Codable, Equatable, Sendable {
     public var synced: Bool     // false → timestamps are estimated from plain text
     /// Length of the track these lyrics were found for (nil in caches written before 1.1).
     public var duration: TimeInterval?
+    /// NetEase's name for the song these came from (nil in caches written before 1.1.1).
+    public var matchedTitle: String?
 
-    public init(lines: [LyricLine], source: String, synced: Bool, duration: TimeInterval? = nil) {
+    public init(lines: [LyricLine], source: String, synced: Bool, duration: TimeInterval? = nil,
+                matchedTitle: String? = nil) {
         self.lines = lines
         self.source = source
         self.synced = synced
         self.duration = duration
+        self.matchedTitle = matchedTitle
     }
 
     /// Whether these lyrics belong to `q`'s recording: a radio edit and the album version share
@@ -84,7 +88,9 @@ public actor LyricsFetcher {
         if let hit = cache[q.cacheKey], hit.fits(q) { return hit }
         if misses.contains(q.missKey) { return nil }
         if let file = diskFile(q), let data = try? Data(contentsOf: file),
-           let saved = try? JSONDecoder().decode(LyricsResult.self, from: data), saved.fits(q) {
+           let saved = try? JSONDecoder().decode(LyricsResult.self, from: data), saved.fits(q),
+           // Before 1.1.1 a NetEase hit was any song of the right length: fetch those again.
+           saved.source != "NetEase" || saved.matchedTitle != nil {
             cache[q.cacheKey] = saved
             return saved
         }
@@ -291,7 +297,8 @@ public actor LyricsFetcher {
               let lyric = try? JSONDecoder().decode(NetEaseLyric.self, from: lyricData) else { return nil }
         let lines = LRCParser.parse(lyric.lrc?.lyric ?? "")
             .filter { line in !Self.netEaseMeta.contains { line.text.hasPrefix($0) } }
-        return lines.isEmpty ? nil : LyricsResult(lines: lines, source: "NetEase", synced: true)
+        return lines.isEmpty ? nil : LyricsResult(lines: lines, source: "NetEase", synced: true,
+                                                  matchedTitle: song.name ?? title)
     }
 
     /// NetEase's search is fuzzy: with nothing better it returns any song of about the right
