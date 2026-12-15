@@ -23,6 +23,21 @@ public enum TitleCleaner {
             .trimmingCharacters(in: .whitespaces)
     }
 
+    /// "MASHONDA - Love Changes" uploaded by someone else: the artist is in the title. Nil when
+    /// there is no " - " or the part after it is a version note ("Yesterday - Remastered 2009").
+    public static func splitArtist(_ title: String) -> (artist: String, title: String)? {
+        let t = Self.title(title)
+        guard let r = t.range(of: #"\s+[-–—]\s+"#, options: .regularExpression) else { return nil }
+        let artist = t[..<r.lowerBound].trimmingCharacters(in: .whitespaces)
+        let song = t[r.upperBound...].trimmingCharacters(in: .whitespaces)
+        guard !artist.isEmpty, !song.isEmpty,
+              song.range(of: versionNote, options: [.regularExpression, .caseInsensitive]) == nil else { return nil }
+        return (artist, song)
+    }
+
+    private static let versionNote =
+        #"^(?:\d{4}\s+)?(?:remaster|live|.*\bversion\b|.*\bmix\b|.*\bedit\b|acoustic|demo|mono|stereo|instrumental|from\b)"#
+
     private static func replace(_ re: NSRegularExpression, in s: String) -> String {
         re.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "")
     }

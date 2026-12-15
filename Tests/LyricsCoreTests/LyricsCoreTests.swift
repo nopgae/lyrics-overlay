@@ -115,6 +115,21 @@ final class TitleCleanerTests: XCTestCase {
         XCTAssertEqual(TitleCleaner.title("My Humps (JBroadway Remix)"), "My Humps (JBroadway Remix)")
         XCTAssertEqual(TitleCleaner.artist("IU"), "IU")
     }
+
+    func testArtistInTheTitle() {
+        let s = TitleCleaner.splitArtist("MASHONDA - Love Changes (Remix)")
+        XCTAssertEqual(s?.artist, "MASHONDA")
+        XCTAssertEqual(s?.title, "Love Changes (Remix)")
+        XCTAssertEqual(TitleCleaner.splitArtist("Doja Cat – Kiss Me More (Official Video) ft. SZA")?.title, "Kiss Me More")
+        XCTAssertNil(TitleCleaner.splitArtist("Hype Boy"))
+        XCTAssertNil(TitleCleaner.splitArtist("Up-Tempo"), "a hyphen inside a word is not a separator")
+        XCTAssertNil(TitleCleaner.splitArtist("Yesterday - Remastered 2009"))
+        XCTAssertNil(TitleCleaner.splitArtist("Song - 2015 Remaster"))
+        XCTAssertNil(TitleCleaner.splitArtist("Song - Live at Wembley"))
+        XCTAssertNil(TitleCleaner.splitArtist("Song - Radio Edit"))
+        XCTAssertNil(TitleCleaner.splitArtist("Song - Acoustic Version"))
+        XCTAssertNil(TitleCleaner.splitArtist("Song - From \"Movie\""))
+    }
 }
 
 final class LyricsFetcherTests: XCTestCase {
@@ -289,6 +304,14 @@ final class LyricsFetcherTests: XCTestCase {
         XCTAssertEqual(InstrumentalLRCLIBProtocol.freeTextAsked, 1)
     }
 
+    func testArtistInTheTitleIsSearchedToo() async {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [RealArtistOnlyProtocol.self]
+        let fetcher = LyricsFetcher(session: URLSession(configuration: config))
+        let r = await fetcher.search(TrackQuery(title: "MASHONDA - Love Changes", artist: "Toka KKK", duration: 240))
+        XCTAssertEqual(r?.lines.first?.text, "Found")
+    }
+
     func testNetEaseCacheFromBeforeTheTitleCheckIsFetchedAgain() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -348,6 +371,26 @@ final class InstrumentalLRCLIBProtocol: URLProtocol {
         } else {
             body = "[\(empty)]"
         }
+        let resp = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+/// LRCLIB that knows "Love Changes" only under its real artist; everything else is not found.
+final class RealArtistOnlyProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let url = request.url!
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let known = items.contains { $0.name == "track_name" && $0.value == "Love Changes" }
+            && items.contains { $0.name == "artist_name" && $0.value == "MASHONDA" }
+        let item = #"{"trackName":"Love Changes","artistName":"MASHONDA","duration":240,"syncedLyrics":"[00:01.00]Found"}"#
+        let status = url.host == "lrclib.net" && (known || url.path == "/api/search") ? 200 : 404
+        let body = !known ? "[]" : url.path == "/api/search" ? "[\(item)]" : item
         let resp = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))

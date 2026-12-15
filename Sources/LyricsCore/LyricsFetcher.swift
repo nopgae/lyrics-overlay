@@ -101,6 +101,9 @@ public actor LyricsFetcher {
         var queries = [(q.title, TitleCleaner.artist(q.artist))]
         let cleaned = (TitleCleaner.title(q.title), TitleCleaner.artist(q.artist))
         if cleaned != queries[0] { queries.append(cleaned) }
+        if let split = TitleCleaner.splitArtist(q.title), !queries.contains(where: { $0 == (split.title, split.artist) }) {
+            queries.append((split.title, split.artist))
+        }
 
         for (title, artist) in queries {
             do {
