@@ -30,12 +30,13 @@
 ## 지금 상태
 - `main`: 12/11 nightly-1211을 fast-forward로 병합함(로컬만, origin에는 아직 3450ad0). 병합 후 테스트 59개 통과, 경고 0(debug·release, 새 빌드 폴더로 전체 빌드).
 - 1.1.0: 12/15 태그 v1.1.0·GitHub 릴리스(DMG, ad-hoc 서명·공증 안 함).
+- 1.1.1: 12/16 로컬 준비만(버전·CHANGELOG·DMG `dist/release-1.1.1/`). NetEase 쿠키 때문에 엉뚱한 가사/가사 없음 → 쿠키 안 남김·제목 확인. push·태그·릴리스는 사용자 승인 대기.
 - 남은 확인: YouTube Music 재생 중 Cover Flow 오른쪽(다음 곡) 커버가 다 뜨는지(148f558).
 
 ## 검증하는 법
 | 무엇을 | 명령 | 비고 |
 |---|---|---|
-| 전체 테스트 | `swift test` | 59개. `LIVE=1`이면 LRCLIB·iTunes 실제 호출 포함 |
+| 전체 테스트 | `swift test` | 66개. `LIVE=1`이면 LRCLIB·iTunes 실제 호출 포함 |
 | YouTube Music 페이지 스크립트 | `swift test --filter YouTubeMusicScriptTests` | node 필요. Swift 소스의 JS 문자열을 가짜 DOM에서 실행 |
 | AppleScript 문법 | `swift test --filter AppleScriptCompileTests` | 설치된 플레이어·브라우저 사전으로 컴파일만(이벤트 안 보냄) |
 | 화면 | `scripts/snapshot.sh OUT` | 데모 데이터로 13장(광고 상태 karaoke_ad·notch_ad 포함). 화면 기록 권한 필요 |
