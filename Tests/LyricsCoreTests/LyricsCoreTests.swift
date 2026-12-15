@@ -147,6 +147,51 @@ final class LyricsFetcherTests: XCTestCase {
         XCTAssertFalse(LyricsFetcher.sameTitle(["!!!"], "Percocets"))
     }
 
+    private typealias Song = LyricsFetcher.NetEaseSearch.Song
+    private func song(_ id: Int, _ name: String, _ artists: [String], _ secs: Double,
+                      alias: [String]? = nil, trans: [String]? = nil) -> Song {
+        Song(id: id, name: name, alias: alias, transNames: trans,
+             artists: artists.map { .init(name: $0) }, duration: secs * 1000)
+    }
+
+    func testNetEasePickIgnoresUnrelatedSongsOfTheSameLength() {
+        // What NetEase answered for "Percocets West Coast 4 Life" while its cookie was sent.
+        let songs = [song(1, "稳稳的幸福", ["陈奕迅"], 151), song(2, "平凡之路", ["朴树"], 150)]
+        XCTAssertNil(LyricsFetcher.pickNetEase(songs, title: "Percocets", artist: "West Coast 4 Life", duration: 151))
+    }
+
+    func testNetEasePickFindsKoreanSongByItsEnglishTitle() {
+        let songs = [song(1, "사건의 지평선", ["윤하 (YOUNHA)"], 300.8, alias: ["Event Horizon"], trans: ["事件的地平线"]),
+                     song(2, "Event Horizon", ["Benn"], 23.9)]
+        XCTAssertEqual(LyricsFetcher.pickNetEase(songs, title: "Event Horizon", artist: "YOUNHA", duration: 301)?.id, 1)
+        XCTAssertEqual(LyricsFetcher.pickNetEase(songs, title: "사건의 지평선", artist: "윤하", duration: 301)?.id, 1)
+    }
+
+    func testNetEasePickFindsChineseSongByTranslatedTitle() {
+        let songs = [song(1, "红豆", ["王菲"], 254, trans: ["Red Bean"])]
+        XCTAssertEqual(LyricsFetcher.pickNetEase(songs, title: "Red Bean", artist: "Faye Wong", duration: 255)?.id, 1)
+    }
+
+    func testNetEasePickPrefersTheArtistOverCoversAndSkipsKaraoke() {
+        let songs = [song(1, "(G)I-DLE - Nxde (Inst) 伴奏", ["鞠欣慧"], 178.9),
+                     song(2, "Nxde", ["桃酱酱酱酱"], 178.5),
+                     song(3, "Nxde", ["i-dle"], 178.5, trans: ["赤裸"])]
+        XCTAssertEqual(LyricsFetcher.pickNetEase(songs, title: "Nxde", artist: "(G)I-DLE", duration: 178)?.id, 3)
+        // No original in the results: a cover's lyrics are still the song's lyrics.
+        XCTAssertEqual(LyricsFetcher.pickNetEase(Array(songs.prefix(2)), title: "Nxde", artist: "(G)I-DLE", duration: 178)?.id, 2)
+        // Asked for the instrumental itself: fine.
+        XCTAssertEqual(LyricsFetcher.pickNetEase(songs, title: "Nxde (Inst)", artist: "鞠欣慧", duration: 179)?.id, 1)
+    }
+
+    func testNetEasePickToleratesFeatAndBracketsEitherWay() {
+        let songs = [song(1, "Kiss Me More", ["Doja Cat", "SZA"], 208.7)]
+        XCTAssertEqual(LyricsFetcher.pickNetEase(songs, title: "Kiss Me More (feat. SZA)", artist: "Doja Cat", duration: 208)?.id, 1)
+        let feat = [song(2, "Kiss Me More (feat. SZA)", ["Doja Cat"], 208.7)]
+        XCTAssertEqual(LyricsFetcher.pickNetEase(feat, title: "Kiss Me More", artist: "Doja Cat & SZA", duration: 208)?.id, 2)
+        // Length still decides between recordings.
+        XCTAssertNil(LyricsFetcher.pickNetEase(songs, title: "Kiss Me More", artist: "Doja Cat", duration: 316))
+    }
+
     func testEstimatedTimingSpreadsOverTrack() {
         let lines = LyricsFetcher.estimateTiming(["a", "b", "c"], duration: 120)
         XCTAssertEqual(lines.map(\.time), [15, 45, 75])

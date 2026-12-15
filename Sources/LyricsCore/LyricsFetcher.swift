@@ -249,9 +249,17 @@ public actor LyricsFetcher {
     // Credit lines NetEase embeds at the top of LRC files
     private static let netEaseMeta = ["作词", "作曲", "编曲", "制作", "出品", "录音", "混音", "母带"]
 
-    private struct NetEaseSearch: Decodable {
+    struct NetEaseSearch: Decodable {
         struct Result: Decodable { var songs: [Song]? }
-        struct Song: Decodable { var id: Int; var name: String?; var alias: [String]?; var duration: Double? }
+        struct Artist: Decodable { var name: String }
+        struct Song: Decodable {
+            var id: Int
+            var name: String?
+            var alias: [String]?
+            var transNames: [String]?
+            var artists: [Artist]?
+            var duration: Double?  // ms
+        }
         var result: Result?
     }
     private struct NetEaseLyric: Decodable {
@@ -274,10 +282,7 @@ public actor LyricsFetcher {
 
         guard let data = try await send(req),
               let found = try? JSONDecoder().decode(NetEaseSearch.self, from: data),
-              let song = found.result?.songs?.first(where: {
-                  Self.durationOK(($0.duration ?? 0) / 1000, duration)
-                      && Self.sameTitle([$0.name ?? ""] + ($0.alias ?? []), title)
-              })
+              let song = Self.pickNetEase(found.result?.songs ?? [], title: title, artist: artist, duration: duration)
         else { return nil }
 
         var lyricReq = URLRequest(url: URL(string: "https://music.163.com/api/song/lyric?id=\(song.id)&lv=1")!)
@@ -290,10 +295,29 @@ public actor LyricsFetcher {
     }
 
     /// NetEase's search is fuzzy: with nothing better it returns any song of about the right
-    /// length (Chinese lyrics for an English rap song), so one of its names must match the title.
+    /// length (Chinese lyrics for an English rap song), so one of a hit's names (its title, or the
+    /// translated ones: "Event Horizon" for 사건의 지평선) must match the title. Among those, the
+    /// one by the same artist wins over covers, and karaoke tracks are skipped.
+    static func pickNetEase(_ songs: [NetEaseSearch.Song], title: String, artist: String,
+                            duration: TimeInterval) -> NetEaseSearch.Song? {
+        let wantsInst = isInstrumental(title)
+        let fit = songs.filter { s in
+            durationOK((s.duration ?? 0) / 1000, duration)
+                && sameTitle([s.name ?? ""] + (s.alias ?? []) + (s.transNames ?? []), title)
+                && (wantsInst || !isInstrumental(s.name ?? ""))
+        }
+        return fit.first { sameTitle(($0.artists ?? []).map(\.name), artist) } ?? fit.first
+    }
+
+    /// Either contains the other once case, accents, spaces and punctuation are ignored.
     static func sameTitle(_ names: [String], _ title: String) -> Bool {
         let t = fold(title)
         return !t.isEmpty && names.map(fold).contains { !$0.isEmpty && ($0.contains(t) || t.contains($0)) }
+    }
+
+    static func isInstrumental(_ name: String) -> Bool {
+        let n = name.lowercased()
+        return ["inst", "伴奏", "karaoke", "off vocal", "纯音乐"].contains { n.contains($0) }
     }
 
     private static func fold(_ s: String) -> String {
