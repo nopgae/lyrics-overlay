@@ -30,7 +30,10 @@
 ## 지금 상태
 - `main`: 12/11 nightly-1211을 fast-forward로 병합함(로컬만, origin에는 아직 3450ad0). 병합 후 테스트 59개 통과, 경고 0(debug·release, 새 빌드 폴더로 전체 빌드).
 - 1.1.0: 12/15 태그 v1.1.0·GitHub 릴리스(DMG, ad-hoc 서명·공증 안 함).
-- 1.1.1: 12/16 로컬 준비만(버전·CHANGELOG·DMG `dist/release-1.1.1/`). NetEase 쿠키 때문에 엉뚱한 가사/가사 없음 → 쿠키 안 남김·제목 확인. LRCLIB가 instrumental로 표시한 곡은 자유 검색 1회. push·태그·릴리스는 사용자 승인 대기(승인되면 `scripts/release.sh --yes`).
+- 1.1.1: 12/16 로컬 준비만(버전·CHANGELOG·DMG `dist/release-1.1.1/`). NetEase 쿠키 때문에 엉뚱한 가사/가사 없음 → 쿠키 안 남김·제목 확인. LRCLIB가 instrumental로 표시한 곡은 자유 검색 1회. push·태그·릴리스는 사용자 승인 대기(승인되면 `scripts/release.sh --yes`). DMG 고정: sha256 `fc17c5f67ed4634a5b260c721e0277817fba4536c4d9a36d605139eabbf5ac31` — 1.1.1에는 더 코드 넣지 않음.
+- 1.1.2 후보:
+  - "Sped Up"·"Slowed (+ Reverb)"·"Nightcore" 표기: 길이가 원곡과 달라 ±3초에 걸림. 원곡 가사를 속도 비율로 늘이거나 줄일지, 그냥 없음으로 둘지 판단 필요. `splitArtist`의 버전 표기 목록에도 추가.
+  - NetEase·LRCLIB 실패율 기록: 요청 실패(타임아웃·429·5xx)와 "없음"을 os_log로 세어, 쿠키 버그 같은 이상을 숫자로 알아차리게.
 - 남은 확인: YouTube Music 재생 중 Cover Flow 오른쪽(다음 곡) 커버가 다 뜨는지(148f558).
 
 ## 검증하는 법
