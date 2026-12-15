@@ -36,7 +36,7 @@
 ## 검증하는 법
 | 무엇을 | 명령 | 비고 |
 |---|---|---|
-| 전체 테스트 | `swift test` | 67개. `LIVE=1`이면 LRCLIB·iTunes 실제 호출 포함 |
+| 전체 테스트 | `swift test` | 71개. `LIVE=1`이면 LRCLIB·iTunes 실제 호출 포함 |
 | YouTube Music 페이지 스크립트 | `swift test --filter YouTubeMusicScriptTests` | node 필요. Swift 소스의 JS 문자열을 가짜 DOM에서 실행 |
 | AppleScript 문법 | `swift test --filter AppleScriptCompileTests` | 설치된 플레이어·브라우저 사전으로 컴파일만(이벤트 안 보냄) |
 | 화면 | `scripts/snapshot.sh OUT` | 데모 데이터로 13장(광고 상태 karaoke_ad·notch_ad 포함). 화면 기록 권한 필요 |
