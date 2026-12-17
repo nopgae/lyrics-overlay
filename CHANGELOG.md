@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.1 — 초안 (미출시)
+## 1.1.1 — 2026-12-17
 
 ### 수정
 - 영어 곡에 엉뚱한 중국어 가사가 뜨거나(예: "Percocets"), 가사가 있는 곡이 "No lyrics found"로 뜨던 문제(예: Doja Cat "Kiss Me More").
